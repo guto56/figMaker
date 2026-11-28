@@ -522,6 +522,24 @@ const newCode = () => {
 }
 const waNumber = (env: Env) => (env.WA_NUMBER ?? '').replace(/\D/g, '')
 
+/* estado pequeno do robô no D1 */
+async function stGet<T>(env: Env, k: string): Promise<T | null> {
+  const r = await env.DB.prepare('SELECT v, expires_at FROM bot_state WHERE k = ?').bind(k).first<{ v: string; expires_at: number | null }>()
+  if (!r || (r.expires_at && r.expires_at < Date.now())) return null
+  try {
+    return JSON.parse(r.v) as T
+  } catch {
+    return null
+  }
+}
+async function stPut(env: Env, k: string, v: unknown, ttlSec?: number) {
+  await env.DB.prepare('INSERT INTO bot_state (k, v, expires_at) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at')
+    .bind(k, JSON.stringify(v), ttlSec ? Date.now() + ttlSec * 1000 : null).run()
+}
+async function stDel(env: Env, k: string) {
+  await env.DB.prepare('DELETE FROM bot_state WHERE k = ?').bind(k).run()
+}
+
 async function createSend(req: Request, env: Env) {
   if (!waNumber(env) || !env.BOT_TOKEN) return err('O envio pelo WhatsApp ainda não está ligado.', 503)
   if (await limited(env, `send:${ip(req)}`, 10)) return err('Muitos envios seguidos. Espere um minuto.', 429)
@@ -537,10 +555,9 @@ async function createSend(req: Request, env: Env) {
   const files = await readStickerFiles(form, kind)
   if (files instanceof Response) return files
   const code = newCode()
-  const opts = { expirationTtl: SEND_TTL }
-  await env.FILES.put(`snd/${code}.webp`, files.webp, opts)
-  if (files.ogg) await env.FILES.put(`snd/${code}.ogg`, files.ogg, opts)
-  await env.FILES.put(`snd/${code}.json`, JSON.stringify({ kind, hasSound: !!files.ogg, createdAt: Date.now() }), opts)
+  const now = Date.now()
+  await env.DB.prepare('INSERT INTO sends (code, kind, has_sound, webp, ogg, created_at, expires_at) VALUES (?,?,?,?,?,?,?)')
+    .bind(code, kind, files.ogg ? 1 : 0, new Uint8Array(files.webp), files.ogg ? new Uint8Array(files.ogg) : null, now, now + SEND_TTL * 1000).run()
   const text = `ZAPFIG ${code}`
   return json({ code, text, link: `https://wa.me/${waNumber(env)}?text=${encodeURIComponent(text)}`, expiresIn: SEND_TTL }, 201, { 'cache-control': 'no-store' })
 }
@@ -549,16 +566,18 @@ async function botRoute(req: Request, env: Env, code: string, part?: string) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
   if (!SEND_CODE.test(code)) return err('Código inválido.', 404)
-  const meta = await env.FILES.get(`snd/${code}.json`)
+  const meta = await env.DB.prepare('SELECT kind, has_sound, created_at FROM sends WHERE code = ? AND expires_at > ?').bind(code, Date.now())
+    .first<{ kind: string; has_sound: number; created_at: number }>()
   if (!meta) return err('Código expirado ou já usado.', 404)
-  if (req.method === 'GET' && !part) return new Response(meta, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+  if (req.method === 'GET' && !part) return json({ kind: meta.kind, hasSound: !!meta.has_sound, createdAt: meta.created_at }, 200, { 'cache-control': 'no-store' })
   if (req.method === 'GET' && (part === 'webp' || part === 'ogg')) {
-    const v = await env.FILES.get(`snd/${code}.${part}`, 'arrayBuffer')
-    if (!v) return err('não encontrado', 404)
-    return new Response(v, { headers: { 'content-type': part === 'webp' ? 'image/webp' : 'audio/ogg', 'cache-control': 'no-store' } })
+    const r = await env.DB.prepare(`SELECT ${part} AS f FROM sends WHERE code = ?`).bind(code).first<{ f: ArrayBuffer | number[] | null }>()
+    if (!r?.f) return err('não encontrado', 404)
+    const bytes = r.f instanceof ArrayBuffer ? new Uint8Array(r.f) : new Uint8Array(r.f)
+    return new Response(bytes, { headers: { 'content-type': part === 'webp' ? 'image/webp' : 'audio/ogg', 'cache-control': 'no-store' } })
   }
   if (req.method === 'POST' && part === 'done') {
-    await Promise.all(['json', 'webp', 'ogg'].map((x) => env.FILES.delete(`snd/${code}.${x}`)))
+    await env.DB.prepare('DELETE FROM sends WHERE code = ?').bind(code).run()
     return json({ ok: true })
   }
   return err('Método não permitido.', 405)
@@ -574,15 +593,15 @@ type AlertState = { down: boolean; at: number; reason?: string }
 async function requestUpdate(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
-  await env.FILES.put('bot:update', String(Date.now()), { expirationTtl: 3600 })
-  return json({ ok: true, hb: await env.FILES.get<Heartbeat>('bot:hb', 'json') })
+  await stPut(env, 'bot:update', Date.now(), 3600)
+  return json({ ok: true, hb: await stGet<Heartbeat>(env, 'bot:hb') })
 }
 
 async function heartbeat(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
   const body = (await req.json().catch(() => ({}))) as { connected?: boolean; version?: string; updateError?: string }
-  const prev = await env.FILES.get<Heartbeat>('bot:hb', 'json')
+  const prev = await stGet<Heartbeat>(env, 'bot:hb')
   const connected = !!body.connected
   const version = typeof body.version === 'string' ? body.version.slice(0, 12) : undefined
   const hb: Heartbeat = {
@@ -593,12 +612,12 @@ async function heartbeat(req: Request, env: Env) {
     updatedAt: version && prev?.version && prev.version !== version ? Date.now() : prev?.updatedAt,
     updateError: typeof body.updateError === 'string' ? body.updateError.slice(0, 300) : undefined,
   }
-  await env.FILES.put('bot:hb', JSON.stringify(hb))
+  await stPut(env, 'bot:hb', hb)
   // atualização pedida pelo dono: o robô baixa a versão nova e reinicia (uma vez)
-  const update = await env.FILES.get('bot:update')
-  if (update) await env.FILES.delete('bot:update')
+  const update = await stGet<number>(env, 'bot:update')
+  if (update) await stDel(env, 'bot:update')
   // números sem limite no robô (lista guardada no KV, editada pelo dono)
-  const unlimited = (await env.FILES.get<string[]>('bot:unlimited', 'json')) ?? []
+  const unlimited = (await stGet<string[]>(env, 'bot:unlimited')) ?? []
   return json({ ok: true, update: !!update, unlimited })
 }
 
@@ -612,8 +631,8 @@ async function notify(env: Env, title: string, message: string, priority: 'high'
 }
 
 async function checkBot(env: Env) {
-  const hb = await env.FILES.get<Heartbeat>('bot:hb', 'json')
-  const st = (await env.FILES.get<AlertState>('bot:alert', 'json')) ?? { down: false, at: 0 }
+  const hb = await stGet<Heartbeat>(env, 'bot:hb')
+  const st = (await stGet<AlertState>(env, 'bot:alert')) ?? { down: false, at: 0 }
   const now = Date.now()
   let reason = ''
   if (!hb) return
@@ -621,10 +640,10 @@ async function checkBot(env: Env) {
   else if (!hb.connected && now - hb.since > 5 * 60 * 1000) reason = `O robô está ligado, mas desconectado do WhatsApp há ${Math.round((now - hb.since) / 60000)} min. Pode precisar conectar o número de novo.`
   if (reason && !st.down) {
     await notify(env, 'Zapfig: robô fora do ar', reason, 'high')
-    await env.FILES.put('bot:alert', JSON.stringify({ down: true, at: now, reason }))
+    await stPut(env, 'bot:alert', { down: true, at: now, reason })
   } else if (!reason && st.down) {
     await notify(env, 'Zapfig: robô voltou', `O robô voltou depois de ${Math.round((now - st.at) / 60000)} min fora.`, 'default')
-    await env.FILES.put('bot:alert', JSON.stringify({ down: false, at: now }))
+    await stPut(env, 'bot:alert', { down: false, at: now })
   }
 }
 
@@ -674,6 +693,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
 export default {
   async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(checkBot(env))
+    ctx.waitUntil(env.DB.prepare('DELETE FROM sends WHERE expires_at < ?').bind(Date.now()).run().then(() => undefined))
   },
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url)
