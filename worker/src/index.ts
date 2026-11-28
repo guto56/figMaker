@@ -597,7 +597,9 @@ async function heartbeat(req: Request, env: Env) {
   // atualização pedida pelo dono: o robô baixa a versão nova e reinicia (uma vez)
   const update = await env.FILES.get('bot:update')
   if (update) await env.FILES.delete('bot:update')
-  return json({ ok: true, update: !!update })
+  // números sem limite no robô (lista guardada no KV, editada pelo dono)
+  const unlimited = (await env.FILES.get<string[]>('bot:unlimited', 'json')) ?? []
+  return json({ ok: true, update: !!update, unlimited })
 }
 
 async function notify(env: Env, title: string, message: string, priority: 'high' | 'default') {

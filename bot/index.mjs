@@ -18,6 +18,7 @@ import { rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
+import { setExtraUnlimited } from './limits.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
 import { attachAudio, oggSeconds, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
@@ -90,6 +91,7 @@ async function heartbeat() {
   try {
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined }) })
     const d = await r.json().catch(() => ({}))
+    if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (d.update) selfUpdate()
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }

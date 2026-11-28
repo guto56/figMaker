@@ -5,10 +5,16 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 export const DAILY_LIMIT = Number(process.env.DAILY_LIMIT || 3)
 // números sem limite (ex.: o dono), separados por vírgula; compara pelo final do número,
 // com e sem o 9 depois do DDD, porque o WhatsApp registra alguns números sem ele
-const UNLIMITED = (process.env.UNLIMITED_NUMBERS || '').split(',').map((n) => n.replace(/\D/g, '')).filter((n) => n.length >= 8)
+const clean = (list) => list.map((n) => String(n).replace(/\D/g, '')).filter((n) => n.length >= 8)
+const UNLIMITED = clean((process.env.UNLIMITED_NUMBERS || '').split(','))
+// lista extra que vem do site (atualizada a cada sinal de vida), para liberar números sem mexer no servidor
+let extra = []
+export function setExtraUnlimited(list) {
+  if (Array.isArray(list)) extra = clean(list)
+}
 export function isUnlimited(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
-  return UNLIMITED.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
+  return [...UNLIMITED, ...extra].some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
 }
 const FILE = 'data/limites.json'
 mkdirSync('data', { recursive: true })
