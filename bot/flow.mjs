@@ -19,22 +19,27 @@ const MEME_SOUNDS = [
   ['💥 Vine boom', 'vine boom'],
 ]
 const OPT = {
-  keepBg: '🖼️ Manter a foto inteira',
+  keepBg: '🖼️ Manter a foto',
   cutBg: '✂️ Tirar o fundo',
-  textBottom: '✍️ Texto embaixo',
-  textTop: '✍️ Texto em cima',
+  cutOk: '✅ Ficou bom',
+  cutUndo: '↩️ Usar a foto inteira',
   noText: '➡️ Sem texto',
+  textBottom: '⬇️ Texto embaixo',
+  textTop: '⬆️ Texto em cima',
+  textBoth: '↕️ Em cima e embaixo',
   noSound: '🔇 Sem som',
-  myAudio: '🎤 Mandar meu áudio',
+  myAudio: '🎤 Meu áudio',
   memeSound: '🔊 Som de meme',
-  ok: '✅ Ficou bom, gerar',
-  otherAudio: '🔁 Mandar outro áudio',
-  searchSound: '🔎 Buscar outro som',
-  thisOne: '✅ É esse, gerar',
-  otherSound: '🔁 Escolher outro som',
+  ok: '✅ Sim, gerar figurinha',
+  otherAudio: '🔁 Mandar outro',
+  searchSound: '🔎 Buscar outro',
+  otherSound: '🔁 Outro som',
   searchAgain: '🔎 Buscar de novo',
-  useNew: '🆕 Fazer com a nova',
-  useNewSound: '🔊 Usar só o som dela',
+  back: '⬅️ Voltar',
+  redo: '🔁 Refazer com a mesma foto',
+  fresh: '🆕 Nova figurinha',
+  useNew: '🆕 Usar a nova',
+  useNewSound: '🔊 Só o som dela',
   keepOld: '↩️ Continuar a anterior',
 }
 
@@ -106,10 +111,14 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined)
   }
 
-  async function ask(sock, s, question, options) {
+  async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇 (ou mande "cancelar")') {
     s.options = options
-    s.pollId = await sendPoll(sock, s.jid, question, options)
+    s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
   }
+  // etapas: com foto são 3 (fundo, texto, som); com vídeo, GIF ou figurinha, 2
+  const total = (s) => (s.hasBg ? 3 : 2)
+  const stepTitle = (s, n, name) => `${n}/${total(s)} · ${name}`
+  const BACK_HINT = '\n_Digite *voltar* para a etapa anterior._'
 
   function touch(s) {
     clearTimeout(s.timer)
@@ -145,24 +154,24 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
 
   async function previewAndConfirm(sock, s, ogg, title, kind) {
     s.audio = ogg
+    s.soundKind = kind
     log.log?.(`prévia de som (${kind}, ${ogg.length} bytes)`)
     await sock.sendMessage(s.jid, { audio: await uniqueOgg(ogg).catch(() => ogg), mimetype: 'audio/ogg; codecs=opus', ptt: true })
-    if (kind === 'mine') {
-      s.stage = 'audio-confirm'
-      await ask(sock, s, `Ouviu? Vai ficar assim na figurinha (até ${STICKER_AUDIO_MAX} s).`, [OPT.ok, OPT.otherAudio, OPT.noSound])
-    } else {
-      s.stage = 'meme-confirm'
-      await ask(sock, s, `Som: ${title}. É esse?`, [OPT.thisOne, OPT.otherSound, OPT.noSound])
-    }
+    s.stage = 'sound-confirm'
+    const q = kind === 'mine' ? '👆 Ouça a prévia acima\nUsar esse som?' : `👆 Ouça a prévia acima\nUsar "${title.slice(0, 60)}"?`
+    await ask(sock, s, q, [OPT.ok, kind === 'mine' ? OPT.otherAudio : OPT.otherSound, OPT.noSound, OPT.back], '')
   }
+
+  const lastMedia = new Map() // pessoa → foto/vídeo da última figurinha (para refazer)
 
   async function generate(sock, s) {
     s.stage = 'generating'
     const jid = s.jid
     waiting++
-    if (waiting > 1) await say(sock, jid, `Tem ${waiting - 1} figurinha${waiting > 2 ? 's' : ''} na sua frente. Já já sai a sua.`)
-    else if (s.media.type !== 'image') await say(sock, jid, 'Gerando sua figurinha… vídeo leva uns segundinhos.')
+    if (waiting > 1) await say(sock, jid, `⏳ ${waiting - 1} na sua frente, já já sai a sua.`)
+    else await say(sock, jid, '⏳ Fazendo sua figurinha…')
     const job = queue.then(async () => {
+      let ok = false
       try {
         // figurinha recebida sem texto novo: usa o arquivo original (mantém a qualidade)
         const st = s.media.sticker && !s.text
@@ -171,17 +180,26 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         await sendSticker(sock, jid, { webp: st.webp, kind: st.kind, ogg: s.audio || null }, undefined)
         log.log?.(`conversa: figurinha enviada (${st.kind}${s.audio ? `, com som ${s.audio.length} bytes` : ', sem som'})`)
         consume(s.user)
+        ok = true
         const left = remaining(s.user)
         await say(sock, jid,
-          `Pronto! Toque e segure na figurinha e escolha *Favoritar* para guardar.${s.audio ? ' Toque nela para ouvir o som.' : ''}\n\n` +
-          (left === Infinity ? 'Quer outra? É só mandar mais uma foto ou vídeo.' : left > 0 ? `Hoje você ainda pode fazer ${left}. É só mandar outra foto ou vídeo.` : `Essas foram as ${DAILY_LIMIT} de hoje. Amanhã tem mais! Pelo site dá para criar à vontade: ${SITE}`) +
+          `✅ *Pronto!*\nPara guardar: toque e segure na figurinha → *Favoritar* ⭐${s.audio ? '\nPara ouvir: toque nela 🔊' : ''}\n\n` +
+          (left === Infinity ? 'Quer outra? É só mandar outra foto ou vídeo.' : left > 0 ? `Hoje você ainda pode fazer ${left}. É só mandar outra foto ou vídeo.` : `Essas foram as ${DAILY_LIMIT} de hoje. Amanhã tem mais! No site é à vontade: ${SITE}`) +
           '\n\n_feito por Augusto Luiz_')
       } catch (e) {
         log.error?.('falha ao gerar', e?.message)
-        await say(sock, jid, 'Não consegui fazer essa figurinha. Tente com outra foto ou um vídeo mais curto.')
+        await say(sock, jid, '⚠️ Não consegui fazer essa figurinha. Tente com outra foto ou um vídeo mais curto.')
       } finally {
         waiting--
         end(s)
+      }
+      // oferece refazer com a mesma mídia (texto ou som diferente)
+      if (ok && remaining(s.user) > 0) {
+        lastMedia.set(s.user, { media: s.origMedia || s.media, hasBg: s.hasBg, at: Date.now() })
+        const after = { user: s.user, jid, stage: 'after' }
+        sessions.set(s.user, after)
+        touch(after)
+        await ask(sock, after, 'Quer fazer outra?', [OPT.redo, OPT.fresh], '').catch(() => {})
       }
     })
     queue = job.catch(() => {})
@@ -190,11 +208,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
 
   async function startWithMedia(sock, m, user, jid, media) {
     if (remaining(user) <= 0) {
-      await say(sock, jid, `Você já fez as ${DAILY_LIMIT} figurinhas de hoje pelo WhatsApp. Amanhã tem mais!\n\nPelo site você cria quantas quiser e recebe aqui: ${SITE}`, m)
+      await say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}`, m)
       return
     }
     if (media.size > MAX_MEDIA) {
-      await say(sock, jid, 'Esse arquivo é grande demais. Mande uma foto ou um vídeo de até 25 MB.', m)
+      await say(sock, jid, '📦 Arquivo grande demais. Mande foto ou vídeo de até 25 MB.', m)
       return
     }
     const old = sessions.get(user)
@@ -207,7 +225,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
       s.media = { ...media, data: await fetchMedia(sock, m) }
     } catch {
       end(s)
-      await say(sock, jid, 'Não consegui baixar esse arquivo. Pode mandar de novo?', m)
+      await say(sock, jid, '⚠️ Não consegui baixar esse arquivo. Pode mandar de novo?', m)
       return
     }
     if (s.media.type === 'sticker') {
@@ -219,24 +237,53 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
           : { type: 'image', ext: 'png', data: await sharp(original).png().toBuffer(), sticker: original, animated: false }
       } catch {
         end(s)
-        await say(sock, jid, 'Não consegui abrir essa figurinha. Tente com outra, ou mande uma foto ou vídeo.', m)
+        await say(sock, jid, '⚠️ Não consegui abrir essa figurinha. Tente outra, ou mande foto ou vídeo.', m)
         return
       }
-      await askText(sock, s, 'Bora transformar essa figurinha! Quer escrever um texto nela? (depois você escolhe o som)')
-      return
+      s.hasBg = false
+      s.origMedia = s.media
+      return askText(sock, s, 'Vamos transformar essa figurinha!\n')
     }
-    if (s.media.type === 'image' && cutoutAvailable()) {
-      s.stage = 'bg-choice'
-      await ask(sock, s, 'Bora fazer a figurinha! Quer tirar o fundo da foto?', [OPT.keepBg, OPT.cutBg])
-      return
-    }
-    await askText(sock, s, 'Bora fazer a figurinha! Quer escrever um texto nela?')
+    s.hasBg = s.media.type === 'image' && cutoutAvailable()
+    s.origMedia = s.media
+    return begin(sock, s)
   }
 
-  async function askText(sock, s, question = 'Quer escrever um texto na figurinha?') {
-    s.stage = 'text-choice'
-    await ask(sock, s, question, [OPT.noText, OPT.textBottom, OPT.textTop])
+  /** Primeira etapa: fundo (foto) ou texto (vídeo, GIF). */
+  async function begin(sock, s) {
+    s.text = null
+    s.audio = null
+    if (s.hasBg) return askBg(sock, s)
+    return askText(sock, s)
   }
+
+  async function askBg(sock, s) {
+    s.media = s.origMedia
+    s.stage = 'bg-choice'
+    await ask(sock, s, stepTitle(s, 1, 'Fundo da foto'), [OPT.keepBg, OPT.cutBg])
+  }
+
+  async function askText(sock, s, prefix = '') {
+    s.stage = 'text-choice'
+    s.text = null
+    const opts = [OPT.noText, OPT.textBottom, OPT.textTop, OPT.textBoth]
+    if (s.hasBg) opts.push(OPT.back)
+    await ask(sock, s, prefix + stepTitle(s, s.hasBg ? 2 : 1, 'Texto na figurinha'), opts)
+  }
+
+  async function askSound(sock, s) {
+    if (s.audio) return previewAndConfirm(sock, s, s.audio, 'som do vídeo', 'mine')
+    s.stage = 'sound-choice'
+    await ask(sock, s, stepTitle(s, s.hasBg ? 3 : 2, 'Som da figurinha'), [OPT.noSound, OPT.myAudio, OPT.memeSound, OPT.back])
+  }
+
+  async function askMeme(sock, s) {
+    s.stage = 'meme-pick'
+    s.audio = null
+    await ask(sock, s, 'Escolha um som (você ouve antes)', [...MEME_SOUNDS.map(([l]) => l), OPT.searchSound, OPT.noSound, OPT.back], '')
+  }
+
+  const isBack = (m) => norm(textOf(m)) === 'voltar'
 
   async function step(sock, s, m, vote) {
     touch(s)
@@ -244,57 +291,96 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     const a = answerFrom(s, m, vote)
 
     switch (s.stage) {
+      case 'after': {
+        if (!a) return
+        if (a === OPT.fresh) {
+          end(s)
+          return say(sock, jid, '📷 Mande a foto, vídeo ou GIF.')
+        }
+        const last = lastMedia.get(s.user)
+        if (!last || remaining(s.user) <= 0) {
+          end(s)
+          return say(sock, jid, remaining(s.user) <= 0 ? `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}` : '⏰ Essa já expirou. Mande a foto ou vídeo de novo.')
+        }
+        Object.assign(s, { media: last.media, origMedia: last.media, hasBg: last.hasBg })
+        return begin(sock, s)
+      }
+
       case 'bg-choice': {
         if (!a) return
-        if (a === OPT.cutBg) {
-          s.stage = 'cutting'
-          await say(sock, jid, 'Recortando… isso leva alguns segundos.')
-          const job = queue.then(async () => {
-            try {
-              s.media = { ...s.media, data: await removeBackground(s.media.data), ext: 'png' }
-              await sock.sendMessage(jid, { image: s.media.data, caption: 'Ficou assim.' }).catch(() => {})
-            } catch (e) {
-              log.error?.('recorte', e?.message)
-              await say(sock, jid, 'Não consegui tirar o fundo dessa foto. Vou usar a foto inteira.')
-            }
-          })
-          queue = job.catch(() => {})
-          await job
+        if (a !== OPT.cutBg) return askText(sock, s)
+        s.stage = 'cutting'
+        await say(sock, jid, '✂️ Tirando o fundo… (uns segundos)')
+        let cut = false
+        const job = queue.then(async () => {
+          try {
+            s.media = { ...s.origMedia, data: await removeBackground(s.origMedia.data), ext: 'png' }
+            cut = true
+          } catch (e) {
+            log.error?.('recorte', e?.message)
+          }
+        })
+        queue = job.catch(() => {})
+        await job
+        if (!cut) {
+          await say(sock, jid, '⚠️ Não consegui tirar o fundo dessa foto. Vou usar a foto inteira.')
+          return askText(sock, s)
         }
-        return askText(sock, s)
+        await sock.sendMessage(jid, { image: s.media.data }).catch(() => {})
+        s.stage = 'cut-confirm'
+        return ask(sock, s, '👆 Ficou assim. Está bom?', [OPT.cutOk, OPT.cutUndo, OPT.back], '')
       }
+
+      case 'cut-confirm':
+        if (!a) return
+        if (a === OPT.back) return askBg(sock, s)
+        if (a === OPT.cutUndo) s.media = s.origMedia
+        return askText(sock, s)
 
       case 'text-choice':
         if (!a) return
+        if (a === OPT.back) return askBg(sock, s)
         if (a === OPT.noText) return askSound(sock, s)
-        s.textPosition = a === OPT.textTop ? 'top' : 'bottom'
+        s.textPosition = a === OPT.textTop ? 'top' : a === OPT.textBoth ? 'both' : 'bottom'
         s.stage = 'text-input'
-        return say(sock, jid, 'Digite o texto (até 40 letras):')
+        return say(sock, jid, s.textPosition === 'both'
+          ? `✍️ Digite a linha de *cima*, pule uma linha e digite a de *baixo*\n_Ex.:_\nQUANDO O PIX CAI\nNA CONTA${BACK_HINT}`
+          : `✍️ Digite o texto e envie (até 40 letras)${BACK_HINT}`)
 
       case 'text-input': {
+        if (vote) return
+        if (isBack(m)) return askText(sock, s)
         const t = textOf(m).trim()
-        if (!t || vote) return
-        s.text = t.slice(0, 40)
+        if (!t) return
+        if (s.textPosition === 'both') {
+          const parts = t.split(/\r?\n| \/ /).map((x) => x.trim()).filter(Boolean)
+          if (parts.length < 2) return say(sock, jid, '✍️ Faltou a linha de baixo. Mande as duas linhas, uma embaixo da outra.')
+          s.text = `${parts[0].slice(0, 40)}\n${parts.slice(1).join(' ').slice(0, 40)}`
+        } else {
+          s.text = t.replace(/\s+/g, ' ').slice(0, 40)
+        }
         return askSound(sock, s)
       }
 
       case 'sound-choice':
         if (!a) return
+        if (a === OPT.back) return askText(sock, s)
         if (a === OPT.noSound) return generate(sock, s)
         if (a === OPT.myAudio) {
           s.stage = 'audio-input'
-          return say(sock, jid, `Pode mandar o áudio: grave segurando o 🎤, envie um arquivo de áudio ou mande um *vídeo* que eu uso o som dele. Uso até ${STICKER_AUDIO_MAX} segundos.`)
+          return say(sock, jid, `🎤 Grave um áudio segurando o microfone, ou mande um vídeo que eu uso o som dele.\n_Até ${STICKER_AUDIO_MAX} segundos._${BACK_HINT}`)
         }
         return askMeme(sock, s)
 
       case 'audio-input': {
+        if (isBack(m)) return askSound(sock, s)
         const au = audioOf(m) || videoAudioOf(m)
         if (!au) return
         try {
           const ogg = await toStickerAudio(await fetchMedia(sock, m), au.ext, STICKER_AUDIO_MAX)
           return previewAndConfirm(sock, s, ogg, 'seu áudio', 'mine')
         } catch {
-          return say(sock, jid, au.video ? 'Esse vídeo não tem som (ou não consegui tirar o som dele). Mande um áudio ou outro vídeo.' : 'Não consegui usar esse áudio. Tente gravar de novo.')
+          return say(sock, jid, au.video ? '⚠️ Esse vídeo não tem som. Mande um áudio ou outro vídeo.' : '⚠️ Não consegui usar esse áudio. Tente gravar de novo.')
         }
       }
 
@@ -312,35 +398,44 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
           try {
             ogg = await toStickerAudio(await fetchMedia(sock, p.m), p.media.ext, STICKER_AUDIO_MAX)
           } catch {
-            await say(sock, jid, 'Esse vídeo não tem som (ou não consegui tirar o som dele). Continuando com a anterior: responda a pergunta de cima.')
+            await say(sock, jid, '⚠️ Esse vídeo não tem som. Continuando com a anterior: responda a pergunta de cima.')
             return
           }
           // já estava na parte do som: mostra a prévia agora; senão guarda e usa quando chegar lá
-          if (['sound-choice', 'audio-input', 'audio-confirm', 'meme-pick', 'search-input', 'search-pick', 'meme-confirm'].includes(s.stage)) {
+          if (['sound-choice', 'audio-input', 'sound-confirm', 'meme-pick', 'search-input', 'search-pick'].includes(s.stage)) {
             return previewAndConfirm(sock, s, ogg, 'som do vídeo', 'mine')
           }
           s.audio = ogg
-          return say(sock, jid, 'Guardei o som desse vídeo 🔊 Ele vai na figurinha. Agora responda a pergunta de cima.')
+          return say(sock, jid, '🔊 Guardei o som desse vídeo para a figurinha. Agora responda a pergunta de cima.')
         }
-        return say(sock, jid, 'Beleza, continuando com a anterior. Responda a pergunta de cima.')
+        return say(sock, jid, '↩️ Beleza, continuando. Responda a pergunta de cima.')
       }
 
-      case 'audio-confirm':
+      case 'sound-confirm':
         if (!a) return
         if (a === OPT.ok) return generate(sock, s)
         if (a === OPT.noSound) {
           s.audio = null
           return generate(sock, s)
         }
-        s.stage = 'audio-input'
-        return say(sock, jid, 'Beleza, manda outro áudio.')
+        if (a === OPT.back) {
+          s.audio = null
+          return askSound(sock, s)
+        }
+        if (a === OPT.otherAudio) {
+          s.audio = null
+          s.stage = 'audio-input'
+          return say(sock, jid, `🎤 Beleza, mande outro áudio ou vídeo.${BACK_HINT}`)
+        }
+        return askMeme(sock, s)
 
       case 'meme-pick':
       case 'search-pick': {
         if (!a) return
+        if (a === OPT.back) return s.stage === 'search-pick' ? askMeme(sock, s) : askSound(sock, s)
         if (a === OPT.searchSound || a === OPT.searchAgain) {
           s.stage = 'search-input'
-          return say(sock, jid, 'Digite o nome do som (ex.: faustão errou, tome, uepa):')
+          return say(sock, jid, `🔎 Digite o nome do som\n_Ex.: faustão errou, tome, uepa_${BACK_HINT}`)
         }
         if (a === OPT.noSound) {
           s.audio = null
@@ -349,19 +444,21 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         const item = s.stage === 'meme-pick'
           ? (await searchSounds(MEME_SOUNDS.find(([label]) => label === a)?.[1] || a))[0]
           : s.candidates?.[a]
-        if (!item) return say(sock, jid, 'Não achei esse som agora. Escolha outro.')
+        if (!item) return say(sock, jid, '⚠️ Não achei esse som agora. Escolha outro.')
         try {
           return previewAndConfirm(sock, s, await loadSound(item), item.title, 'meme')
         } catch {
-          return say(sock, jid, 'Esse som não carregou. Escolha outro.')
+          return say(sock, jid, '⚠️ Esse som não carregou. Escolha outro.')
         }
       }
 
       case 'search-input': {
+        if (vote) return
+        if (isBack(m)) return askMeme(sock, s)
         const q = textOf(m).trim()
-        if (!q || vote) return
+        if (!q) return
         const items = (await searchSounds(q).catch(() => [])).slice(0, 8)
-        if (!items.length) return say(sock, jid, 'Não achei nenhum som com esse nome. Tente outra palavra.')
+        if (!items.length) return say(sock, jid, `🔎 Não achei nenhum som com esse nome. Tente outra palavra.${BACK_HINT}`)
         s.candidates = {}
         const labels = items.map((it, i) => {
           const label = `${i + 1}. ${it.title}`.slice(0, 80)
@@ -369,17 +466,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
           return label
         })
         s.stage = 'search-pick'
-        return ask(sock, s, `Achei estes para "${q.slice(0, 30)}". Qual?`, [...labels, OPT.searchAgain, OPT.noSound])
+        return ask(sock, s, `Resultados para "${q.slice(0, 30)}"`, [...labels, OPT.searchAgain, OPT.noSound, OPT.back])
       }
-
-      case 'meme-confirm':
-        if (!a) return
-        if (a === OPT.thisOne) return generate(sock, s)
-        if (a === OPT.noSound) {
-          s.audio = null
-          return generate(sock, s)
-        }
-        return askMeme(sock, s)
     }
   }
 
@@ -388,19 +476,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
       await step(sock, s, m, vote)
     } catch (e) {
       log.error?.('conversa', e?.message)
-      await say(sock, s.jid, 'Deu um probleminha aqui. Tente de novo, ou mande "cancelar" para recomeçar.').catch(() => {})
+      await say(sock, s.jid, '⚠️ Deu um erro aqui. Tente de novo ou mande *cancelar*.').catch(() => {})
     }
-  }
-
-  async function askSound(sock, s) {
-    if (s.audio) return previewAndConfirm(sock, s, s.audio, 'som do vídeo', 'mine')
-    s.stage = 'sound-choice'
-    await ask(sock, s, 'Quer com som?', [OPT.noSound, OPT.myAudio, OPT.memeSound])
-  }
-
-  async function askMeme(sock, s) {
-    s.stage = 'meme-pick'
-    await ask(sock, s, 'Escolha o som (você ouve antes de confirmar):', [...MEME_SOUNDS.map(([l]) => l), OPT.searchSound])
   }
 
 
@@ -446,30 +523,35 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     const vote = readVote(sock, m)
     // a conversa é achada pela pessoa ou pela própria enquete (o WhatsApp às vezes manda o voto
     // com outro identificador da pessoa, @lid em vez do número)
-    const s = sessions.get(user) || (vote && [...sessions.values()].find((x) => x.pollId === vote.pollId))
+    let s = sessions.get(user) || (vote && [...sessions.values()].find((x) => x.pollId === vote.pollId))
     if (vote) {
       if (s && !['generating', 'cutting'].includes(s.stage)) {
         if (vote.unreadable) {
-          await say(sock, jid, 'Não consegui ler seu voto 😕 Responda com o *número* da opção (1, 2, 3…).')
+          await say(sock, jid, '😕 Não entendi. Responda com o *número* da opção (1, 2, 3).')
           return true
         }
         if (!vote.deselect && vote.pollId !== s.pollId) {
-          await say(sock, jid, 'Essa enquete já passou 😉 Responda a última que eu mandei.')
+          await say(sock, jid, '👇 Use a última enquete que eu mandei.')
           return true
         }
         await safeStep(sock, s, m, vote)
       } else if (!s && !vote.deselect) {
         log.log?.(`voto sem conversa ativa de ${user}`)
-        await say(sock, jid, 'Essa conversa expirou ⏰ Me mande a foto, vídeo ou GIF de novo que a gente recomeça.')
+        await say(sock, jid, '⏰ Essa conversa expirou. Mande a foto ou vídeo de novo.')
       }
       return true
+    }
+    // "quer fazer outra?" não prende a pessoa: qualquer outra coisa segue como mensagem nova
+    if (s && s.stage === 'after' && !answerFrom(s, m, null)) {
+      end(s)
+      s = null
     }
     const c = unwrap(m.message)
     if (c.reactionMessage || c.protocolMessage || c.pollUpdateMessage) return true // ignora reações e avisos do sistema
     const media = mediaOf(m)
     if (media) {
       if (s && ['generating', 'cutting', 'downloading'].includes(s.stage)) {
-        await say(sock, jid, 'Espera eu terminar a figurinha anterior e manda essa de novo. 😉', m)
+        await say(sock, jid, '⏳ Espera eu terminar a figurinha anterior e manda essa de novo.', m)
         return true
       }
       // pedi áudio e veio vídeo: usa o som do vídeo
@@ -484,7 +566,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         s.pending = { m, media }
         s.stage = 'media-switch'
         const opts = media.type === 'video' ? [OPT.useNew, OPT.useNewSound, OPT.keepOld] : [OPT.useNew, OPT.keepOld]
-        await ask(sock, s, 'Você mandou outra mídia no meio da figurinha. O que eu faço?', opts)
+        await ask(sock, s, 'Você mandou outra mídia. O que eu faço?', opts, '')
         return true
       }
       if (s) end(s)
@@ -494,7 +576,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     if (s && !c.stickerMessage && !['generating', 'cutting'].includes(s.stage)) {
       if (['cancelar', 'sair', 'parar'].includes(norm(textOf(m)))) {
         end(s)
-        await say(sock, jid, 'Cancelei. Quando quiser, é só mandar uma foto ou vídeo.')
+        await say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
         return true
       }
       await safeStep(sock, s, m, null)

@@ -31,11 +31,21 @@ async function withTmp(fn) {
   }
 }
 
-/** Filtro de texto estilo meme (branco com contorno preto), em cima ou embaixo. */
+/** Filtro de texto estilo meme (branco com contorno preto): em cima, embaixo ou os dois ("cima\nbaixo"). */
 async function textFilter(dir, text, position) {
   if (!text) return ''
-  const clean = text.toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
-  const file = join(dir, 'texto.txt')
+  if (position === 'both') {
+    const [top, ...rest] = text.split(/\r?\n/)
+    const bottom = rest.join(' ')
+    return (await oneText(dir, top, 'top', 'texto1.txt')) + (await oneText(dir, bottom, 'bottom', 'texto2.txt'))
+  }
+  return oneText(dir, text, position, 'texto.txt')
+}
+
+async function oneText(dir, text, position, name) {
+  const clean = (text || '').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
+  if (!clean) return ''
+  const file = join(dir, name)
   await writeFile(file, clean)
   const size = Math.max(34, Math.min(84, Math.floor(880 / Math.max(clean.length, 6))))
   const y = position === 'top' ? '22' : 'h-text_h-26'
