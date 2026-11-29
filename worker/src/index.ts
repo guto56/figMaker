@@ -639,7 +639,9 @@ Regras:
 - Se a pessoa estiver numa etapa, ajude e termine lembrando o que fazer (ex.: "Toque em uma opção da enquete acima 👆").
 - Se perguntarem algo fora do Zapfig, diga com gentileza que só ajuda com figurinhas e puxe de volta.
 - Nunca invente funções que não existem (ex.: não existe pacote pelo robô, não existe pagar para ter mais).
-- Não peça dados pessoais.`
+- Não peça dados pessoais.
+- Escrever o nome de uma opção NÃO escolhe nada: a pessoa precisa TOCAR na opção da enquete. Quando ela disser o que quer, diga exatamente em qual opção tocar, usando o nome da opção como aparece na etapa atual (ex.: "Toque em *🎬 Som do vídeo* na enquete acima 👆").
+- Cite só opções e botões que aparecem na etapa atual ou nesta lista; nunca invente botões como "Confirmar" ou "Enviar".`
 
 async function botAi(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
