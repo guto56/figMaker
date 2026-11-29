@@ -105,7 +105,21 @@ async function download(sock, m) {
 let queue = Promise.resolve()
 let waiting = 0
 
-export function createFlow({ sendSticker, log = console, fetchMedia = download }) {
+export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null }) {
+  // IA para quando a pessoa foge do roteiro: no máximo 15 respostas por pessoa por hora
+  const aiUse = new Map()
+  async function askAi(user, stage, text) {
+    if (!ai || !text) return null
+    const now = Date.now()
+    const list = (aiUse.get(user) || []).filter((t) => now - t < 3600_000)
+    if (list.length >= 15) return null
+    list.push(now)
+    aiUse.set(user, list)
+    const reply = await ai(stage, text).catch(() => null)
+    if (reply) log.log?.(`IA respondeu ${user} (${stage.slice(0, 40)})`)
+    return reply
+  }
+
   async function say(sock, jid, text, quoted) {
     await sock.sendPresenceUpdate('composing', jid).catch(() => {})
     await sleep(400 + Math.random() * 600)
@@ -114,6 +128,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
 
   async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇') {
     s.options = options
+    s.question = question
     s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
   }
   // etapas: com foto são 3 (fundo, texto, som); com vídeo, GIF ou figurinha, 2
@@ -290,10 +305,23 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
   const AUDIO_ASK = `🎤 *Mande o áudio*\n\n• Grave segurando o microfone\n• Ou envie um vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
+  const POLL_STAGES = ['bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'meme-pick', 'search-pick', 'media-switch']
+
   async function step(sock, s, m, vote) {
     touch(s)
     const jid = s.jid
     const a = answerFrom(s, m, vote)
+    // escreveu em vez de tocar na enquete (pergunta, dúvida): a IA ajuda e lembra a etapa
+    const typed = !vote && textOf(m).trim()
+    const aiStage = () => `${(s.question || '').replace(/\n/g, ' ')} (enquete com: ${(s.options || []).join(' | ')})`
+    if (typed && !a && POLL_STAGES.includes(s.stage)) {
+      const r = await askAi(s.user, aiStage(), typed)
+      return say(sock, jid, r || '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).')
+    }
+    if (typed && s.stage === 'audio-input' && !isBack(m) && !/v[ií]deo/i.test(typed)) {
+      const r = await askAi(s.user, 'esperando a pessoa gravar ou enviar um áudio (ou vídeo) para o som da figurinha', typed)
+      return say(sock, jid, r || AUDIO_ASK)
+    }
 
     switch (s.stage) {
       case 'after': {
@@ -507,6 +535,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
 
 
   const lastReplyAt = new Map()
+  const greeted = new Set() // já recebeu a boas-vindas (desde que o robô ligou)
   const REPLY_GAP_MS = 8 * 1000
   const has = (t, words) => t.split(/\s+/).some((w) => words.some((x) => w.startsWith(x)))
 
@@ -519,6 +548,15 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     const left = remaining(user)
     const quota = left === Infinity ? 'Você não tem limite.' : `Hoje você ainda pode fazer *${left} de ${DAILY_LIMIT}* aqui.`
     let text
+    const raw = textOf(m).trim()
+    const greet = !t || /^(oi+|ola|ol[aá]|eae|e ai|opa|bom dia|boa tarde|boa noite|menu|inicio|start|comecar)( .{0,12})?$/.test(t)
+    const first = !greeted.has(user)
+    greeted.add(user)
+    // pergunta ou conversa fora do roteiro: a IA responde (com as regras do Zapfig)
+    if (!first && !greet && raw && (raw.includes('?') || t.split(/\s+/).length >= 3) && !has(t, ['obrigad', 'valeu', 'vlw'])) {
+      const r = await askAi(user, 'sem conversa (a pessoa ainda não mandou foto/vídeo)', raw)
+      if (r) return say(sock, jid, r, m)
+    }
     const wantsToMake = has(t, ['fazer', 'faz', 'criar', 'cria', 'montar', 'monta', 'gerar', 'transforma', 'como', 'ajuda', 'menu', 'comeca'])
     if (wantsToMake) {
       text = null // cai no menu de boas-vindas

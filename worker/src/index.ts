@@ -28,6 +28,8 @@ export interface Env {
   IP_SALT: string
   BOT_TOKEN: string
   NTFY_TOPIC: string
+  OPENROUTER_KEY?: string
+  AI_MODEL?: string
   WA_NUMBER: string
 }
 
@@ -619,6 +621,57 @@ async function botLogs(req: Request, env: Env) {
   return err('Método não permitido.', 405)
 }
 
+/* ---------------- IA do robô (OpenRouter) ---------------- */
+// responde quando a pessoa foge do roteiro das enquetes; a chave fica só aqui (segredo do Worker)
+const AI_SYSTEM = `Você é o assistente do robô do Zapfig no WhatsApp. O Zapfig transforma foto, vídeo ou GIF em figurinha de WhatsApp, com texto e som opcionais. Responda SEMPRE em português do Brasil, em no máximo 3 linhas curtas, tom simpático e direto, sem markdown pesado (pode usar *negrito* do WhatsApp e 1 emoji).
+
+Como funciona no robô:
+- A pessoa manda uma foto, vídeo, GIF ou uma figurinha para começar.
+- Etapas (por enquetes, é só tocar numa opção): 1) Fundo da foto (só foto): manter ou tirar o fundo; 2) Texto: sem texto, embaixo, em cima, ou em cima e embaixo; 3) Som: som do vídeo (se o vídeo tiver som), outro áudio (gravar segurando o microfone ou mandar um vídeo), som de meme (lista ou busca por nome), ou sem som. Antes de gerar, o robô manda uma prévia do som.
+- Em qualquer etapa dá para tocar em "⬅️ Voltar" ou digitar "voltar"; "cancelar" para parar.
+- Som: até 10 segundos. Arquivo até 25 MB. Vídeo usa os primeiros 10 segundos.
+- Limite: 3 figurinhas por dia pelo robô. No site https://zapfig.site é ilimitado e grátis, sem cadastro; lá também tem galeria com figurinhas com som e dá para receber no WhatsApp.
+- Para guardar: tocar e segurar na figurinha → Favoritar. Para ouvir o som: tocar nela.
+- Grátis, não precisa baixar app.
+- Figurinha fica com fundo transparente quando escolhe tirar o fundo; mantendo a foto, a imagem inteira vira a figurinha.
+
+Regras:
+- Se a pessoa estiver numa etapa, ajude e termine lembrando o que fazer (ex.: "Toque em uma opção da enquete acima 👆").
+- Se perguntarem algo fora do Zapfig, diga com gentileza que só ajuda com figurinhas e puxe de volta.
+- Nunca invente funções que não existem (ex.: não existe pacote pelo robô, não existe pagar para ter mais).
+- Não peça dados pessoais.`
+
+async function botAi(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  if (!env.OPENROUTER_KEY) return err('IA desligada.', 503)
+  const body = (await req.json().catch(() => ({}))) as { stage?: string; text?: string }
+  const text = String(body.text ?? '').slice(0, 600).trim()
+  const stage = String(body.stage ?? 'sem conversa').slice(0, 300)
+  if (!text) return err('Sem texto.')
+  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json', 'x-title': 'Zapfig' },
+    body: JSON.stringify({
+      model: env.AI_MODEL || 'google/gemini-2.5-flash-lite',
+      max_tokens: 220,
+      temperature: 0.3,
+      messages: [
+        { role: 'system', content: AI_SYSTEM },
+        { role: 'user', content: `[Etapa atual: ${stage}]\n${text}` },
+      ],
+    }),
+    signal: AbortSignal.timeout(20_000),
+  }).catch(() => null)
+  if (!r?.ok) return err('IA indisponível.', 502)
+  const d = (await r.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null
+  let reply = d?.choices?.[0]?.message?.content?.trim() ?? ''
+  // formatação do WhatsApp: **negrito** vira *negrito*, sem títulos
+  reply = reply.replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/^#+\s*/gm, '').slice(0, 700)
+  if (!reply) return err('IA sem resposta.', 502)
+  return json({ reply })
+}
+
 async function heartbeat(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
@@ -702,6 +755,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/heartbeat' && method === 'POST') return await heartbeat(req, env)
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
   if (p === '/api/bot/logs') return await botLogs(req, env)
+  if (p === '/api/bot/ai' && method === 'POST') return await botAi(req, env)
   if (p === '/api/send/config') return json({ enabled: !!(waNumber(env) && env.BOT_TOKEN), number: waNumber(env) || null }, 200, { 'cache-control': 'public, max-age=60' })
   if (p === '/api/send' && method === 'POST') return await createSend(req, env)
   const b = p.match(/^\/api\/bot\/send\/([^/]+)(?:\/(webp|ogg|done))?$/)

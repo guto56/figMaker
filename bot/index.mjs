@@ -177,7 +177,12 @@ async function sendSticker(sock, jid, job, quoted) {
 }
 
 // criar figurinha pela conversa (foto/vídeo → texto → som → figurinha)
-const flow = createFlow({ sendSticker, log: console })
+async function aiReply(stage, text) {
+  const r = await api('/api/bot/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ stage, text }) })
+  if (!r.ok) return null
+  return (await r.json().catch(() => ({}))).reply || null
+}
+const flow = createFlow({ sendSticker, log: console, ai: aiReply })
 
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
