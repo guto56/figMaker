@@ -28,7 +28,8 @@ const OPT = {
   textTop: '⬆️ Texto em cima',
   textBoth: '↕️ Em cima e embaixo',
   noSound: '🔇 Sem som',
-  myAudio: '🎤 Meu áudio',
+  myAudio: '🎤 Outro áudio',
+  videoSound: '🎬 Som do vídeo',
   memeSound: '🔊 Som de meme',
   ok: '✅ Sim, gerar figurinha',
   otherAudio: '🔁 Mandar outro',
@@ -111,14 +112,14 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined)
   }
 
-  async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇 (ou mande "cancelar")') {
+  async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇') {
     s.options = options
     s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
   }
   // etapas: com foto são 3 (fundo, texto, som); com vídeo, GIF ou figurinha, 2
   const total = (s) => (s.hasBg ? 3 : 2)
   const stepTitle = (s, n, name) => `${n}/${total(s)} · ${name}`
-  const BACK_HINT = '\n_Digite *voltar* para a etapa anterior._'
+  const BACK_HINT = '\n\n↩️ Digite *voltar* para a etapa anterior'
 
   function touch(s) {
     clearTimeout(s.timer)
@@ -271,10 +272,21 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     await ask(sock, s, prefix + stepTitle(s, s.hasBg ? 2 : 1, 'Texto na figurinha'), opts)
   }
 
+  /** Som do próprio vídeo que a pessoa mandou (primeiros segundos, iguais aos da figurinha). */
+  async function videoSound(s) {
+    if (s.videoAudio === undefined) {
+      s.videoAudio = null
+      if (s.media?.type === 'video') s.videoAudio = await toStickerAudio(s.media.data, s.media.ext, STICKER_AUDIO_MAX).catch(() => null)
+    }
+    return s.videoAudio
+  }
+
   async function askSound(sock, s) {
     if (s.audio) return previewAndConfirm(sock, s, s.audio, 'som do vídeo', 'mine')
     s.stage = 'sound-choice'
-    await ask(sock, s, stepTitle(s, s.hasBg ? 3 : 2, 'Som da figurinha'), [OPT.noSound, OPT.myAudio, OPT.memeSound, OPT.back])
+    const opts = [OPT.noSound, OPT.myAudio, OPT.memeSound, OPT.back]
+    if (await videoSound(s)) opts.unshift(OPT.videoSound)
+    await ask(sock, s, stepTitle(s, s.hasBg ? 3 : 2, 'Som da figurinha'), opts)
   }
 
   async function askMeme(sock, s) {
@@ -283,6 +295,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     await ask(sock, s, 'Escolha um som (você ouve antes)', [...MEME_SOUNDS.map(([l]) => l), OPT.searchSound, OPT.noSound, OPT.back], '')
   }
 
+  const AUDIO_ASK = `🎤 *Mande o áudio*\n\n• Grave segurando o microfone\n• Ou envie um vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
   async function step(sock, s, m, vote) {
@@ -366,14 +379,17 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         if (!a) return
         if (a === OPT.back) return askText(sock, s)
         if (a === OPT.noSound) return generate(sock, s)
+        if (a === OPT.videoSound && (await videoSound(s))) return previewAndConfirm(sock, s, s.videoAudio, 'som do vídeo', 'mine')
         if (a === OPT.myAudio) {
           s.stage = 'audio-input'
-          return say(sock, jid, `🎤 Grave um áudio segurando o microfone, ou mande um vídeo que eu uso o som dele.\n_Até ${STICKER_AUDIO_MAX} segundos._${BACK_HINT}`)
+          return say(sock, jid, AUDIO_ASK)
         }
         return askMeme(sock, s)
 
       case 'audio-input': {
         if (isBack(m)) return askSound(sock, s)
+        // "quero o som do vídeo": usa o do vídeo que ela já mandou
+        if (!vote && /v[ií]deo/i.test(textOf(m)) && (await videoSound(s))) return previewAndConfirm(sock, s, s.videoAudio, 'som do vídeo', 'mine')
         const au = audioOf(m) || videoAudioOf(m)
         if (!au) return
         try {
@@ -425,7 +441,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         if (a === OPT.otherAudio) {
           s.audio = null
           s.stage = 'audio-input'
-          return say(sock, jid, `🎤 Beleza, mande outro áudio ou vídeo.${BACK_HINT}`)
+          return say(sock, jid, AUDIO_ASK)
         }
         return askMeme(sock, s)
 
