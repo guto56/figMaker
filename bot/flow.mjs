@@ -175,7 +175,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         await say(sock, jid,
           `Pronto! Toque e segure na figurinha e escolha *Favoritar* para guardar.${s.audio ? ' Toque nela para ouvir o som.' : ''}\n\n` +
           (left === Infinity ? 'Quer outra? É só mandar mais uma foto ou vídeo.' : left > 0 ? `Hoje você ainda pode fazer ${left}. É só mandar outra foto ou vídeo.` : `Essas foram as ${DAILY_LIMIT} de hoje. Amanhã tem mais! Pelo site dá para criar à vontade: ${SITE}`) +
-          '\n\n_made by Augusto Luiz_')
+          '\n\n_feito por Augusto Luiz_')
       } catch (e) {
         log.error?.('falha ao gerar', e?.message)
         await say(sock, jid, 'Não consegui fazer essa figurinha. Tente com outra foto ou um vídeo mais curto.')
@@ -434,7 +434,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
       text = 'Tamo junto! 😄 Quando quiser outra, é só mandar uma foto, vídeo ou GIF.'
     }
     if (!text) {
-      text = `Oi! Eu sou o robô do Zapfig 🤖\n\nMe mande uma *foto, vídeo ou GIF* que eu transformo em figurinha, com texto e som se você quiser. São ${DAILY_LIMIT} por dia.\n\nNo site dá para criar à vontade: ${SITE}\n\n_made by Augusto Luiz_`
+      text = `Oi! Eu sou o robô do Zapfig 🤖\n\nMe mande uma *foto, vídeo ou GIF* que eu transformo em figurinha, com texto e som se você quiser. São ${DAILY_LIMIT} por dia.\n\nNo site dá para criar à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
     }
     await say(sock, jid, text, m)
   }
