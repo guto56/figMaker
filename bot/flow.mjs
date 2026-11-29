@@ -194,14 +194,6 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         waiting--
         end(s)
       }
-      // oferece refazer com a mesma mídia (texto ou som diferente)
-      if (ok && remaining(s.user) > 0) {
-        lastMedia.set(s.user, { media: s.origMedia || s.media, hasBg: s.hasBg, at: Date.now() })
-        const after = { user: s.user, jid, stage: 'after' }
-        sessions.set(s.user, after)
-        touch(after)
-        await ask(sock, after, 'Quer fazer outra?', [OPT.redo, OPT.fresh], '').catch(() => {})
-      }
     })
     queue = job.catch(() => {})
     return job
