@@ -12,7 +12,7 @@ import {
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys'
 import { randomBytes } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { rmSync } from 'node:fs'
 import pino from 'pino'
@@ -87,11 +87,22 @@ function selfUpdate() {
   }
 }
 
+/** Manda ao site o log do serviço (journalctl) a partir de `since`, sem as linhas de diagnóstico. */
+function sendLogs(since) {
+  if (!/^(-\d{1,4}(min|h)|\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?|\d{2}:\d{2})$/.test(since)) return
+  execFile('sudo', ['-n', 'journalctl', '-u', 'zapfig-bot', '--since', since, '--no-pager', '-o', 'short-iso'], { maxBuffer: 20 * 1024 * 1024, timeout: 60_000 }, (e, out, errOut) => {
+    const lines = String(out || errOut || e?.message || '').split('\n').filter((l) => !l.includes(' DUMP '))
+    const text = lines.slice(-1500).join('\n')
+    api('/api/bot/logs', { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: text }).catch(() => {})
+  })
+}
+
 async function heartbeat() {
   try {
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined }) })
     const d = await r.json().catch(() => ({}))
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
+    if (d.logs) sendLogs(d.logs)
     if (d.update) selfUpdate()
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }

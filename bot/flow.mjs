@@ -444,9 +444,24 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
     const jid = m.key.remoteJid
     const user = userKey(m)
     const vote = readVote(sock, m)
-    const s = sessions.get(user)
+    // a conversa é achada pela pessoa ou pela própria enquete (o WhatsApp às vezes manda o voto
+    // com outro identificador da pessoa, @lid em vez do número)
+    const s = sessions.get(user) || (vote && [...sessions.values()].find((x) => x.pollId === vote.pollId))
     if (vote) {
-      if (s && !['generating', 'cutting'].includes(s.stage)) await safeStep(sock, s, m, vote)
+      if (s && !['generating', 'cutting'].includes(s.stage)) {
+        if (vote.unreadable) {
+          await say(sock, jid, 'Não consegui ler seu voto 😕 Responda com o *número* da opção (1, 2, 3…).')
+          return true
+        }
+        if (!vote.deselect && vote.pollId !== s.pollId) {
+          await say(sock, jid, 'Essa enquete já passou 😉 Responda a última que eu mandei.')
+          return true
+        }
+        await safeStep(sock, s, m, vote)
+      } else if (!s && !vote.deselect) {
+        log.log?.(`voto sem conversa ativa de ${user}`)
+        await say(sock, jid, 'Essa conversa expirou ⏰ Me mande a foto, vídeo ou GIF de novo que a gente recomeça.')
+      }
       return true
     }
     const c = unwrap(m.message)

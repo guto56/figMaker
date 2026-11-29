@@ -597,6 +597,28 @@ async function requestUpdate(req: Request, env: Env) {
   return json({ ok: true, hb: await stGet<Heartbeat>(env, 'bot:hb') })
 }
 
+/**
+ * Logs do robô sem acesso ao servidor: POST {since} pede (o robô manda no próximo sinal de vida),
+ * PUT é o robô entregando o texto, GET lê o último envio.
+ */
+async function botLogs(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  if (req.method === 'POST') {
+    const body = (await req.json().catch(() => ({}))) as { since?: string }
+    const since = typeof body.since === 'string' && /^(-\d{1,4}(min|h)|\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?|\d{2}:\d{2})$/.test(body.since) ? body.since : '-60min'
+    await stPut(env, 'bot:logsreq', since, 600)
+    return json({ ok: true, since })
+  }
+  if (req.method === 'PUT') {
+    const text = (await req.text()).slice(-200_000)
+    await stPut(env, 'bot:logs', { at: Date.now(), text })
+    return json({ ok: true })
+  }
+  if (req.method === 'GET') return json((await stGet(env, 'bot:logs')) ?? { at: 0, text: '' }, 200, { 'cache-control': 'no-store' })
+  return err('Método não permitido.', 405)
+}
+
 async function heartbeat(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
@@ -618,7 +640,9 @@ async function heartbeat(req: Request, env: Env) {
   if (update) await stDel(env, 'bot:update')
   // números sem limite no robô (lista guardada no KV, editada pelo dono)
   const unlimited = (await stGet<string[]>(env, 'bot:unlimited')) ?? []
-  return json({ ok: true, update: !!update, unlimited })
+  const logs = await stGet<string>(env, 'bot:logsreq')
+  if (logs) await stDel(env, 'bot:logsreq')
+  return json({ ok: true, update: !!update, unlimited, logs })
 }
 
 async function notify(env: Env, title: string, message: string, priority: 'high' | 'default') {
@@ -677,6 +701,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p.startsWith('/api/f/')) return await file(env, p.slice(7))
   if (p === '/api/bot/heartbeat' && method === 'POST') return await heartbeat(req, env)
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
+  if (p === '/api/bot/logs') return await botLogs(req, env)
   if (p === '/api/send/config') return json({ enabled: !!(waNumber(env) && env.BOT_TOKEN), number: waNumber(env) || null }, 200, { 'cache-control': 'public, max-age=60' })
   if (p === '/api/send' && method === 'POST') return await createSend(req, env)
   const b = p.match(/^\/api\/bot\/send\/([^/]+)(?:\/(webp|ogg|done))?$/)

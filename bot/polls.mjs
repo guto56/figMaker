@@ -22,7 +22,10 @@ export function readVote(sock, m) {
   if (!upd?.vote) return null
   const pollId = upd.pollCreationMessageKey?.id
   const poll = polls.get(pollId)
-  if (!poll?.secret) return null
+  if (!poll?.secret) {
+    console.log(`voto numa enquete desconhecida ou antiga (${pollId}) de ${m.key.remoteJid}`)
+    return { pollId, option: null, unknown: true }
+  }
   // a criptografia usa os identificadores de quem criou e de quem votou; o WhatsApp pode usar
   // o número (@s.whatsapp.net) ou o identificador anônimo (@lid) — testamos as combinações
   const me = [sock.user?.id, sock.user?.lid].filter(Boolean).map((j) => jidNormalizedUser(j))
@@ -34,7 +37,7 @@ export function readVote(sock, m) {
       try {
         const vote = decryptPollVote(upd.vote, { pollCreatorJid: creator, pollMsgId: pollId, pollEncKey: poll.secret, voterJid: voter })
         const hashes = (vote.selectedOptions || []).map((b) => Buffer.from(b).toString('hex'))
-        if (!hashes.length) return { pollId, option: null } // desmarcou
+        if (!hashes.length) return { pollId, option: null, deselect: true } // desmarcou
         const option = poll.options.find((o) => hashes.includes(sha(o))) ?? null
         return { pollId, option }
       } catch {
@@ -42,5 +45,6 @@ export function readVote(sock, m) {
       }
     }
   }
-  return null
+  console.log(`não consegui ler o voto de ${m.key.remoteJid} na enquete ${pollId}`)
+  return { pollId, option: null, unreadable: true }
 }
