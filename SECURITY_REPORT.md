@@ -135,3 +135,18 @@ Ferramentas: gitleaks 8.24.3, detect-secrets, npm audit, curl e Playwright. Não
    - Apagar o Worker `zapfig-img` e o KV `zapfig-site` se não forem mais usados. Não apaguei porque é irreversível.
    - Ativar o Turnstile (anti-robô) para o botão Publicar.
    - Ligar um domínio próprio. O site já manda HSTS.
+
+## Revisão de 29/11/2026: IA do robô, atualização remota e limites
+
+| # | Área | Risco | Correção |
+|---|---|---|---|
+| V19 | IA (OpenRouter) | Injeção de prompt: a pessoa tenta mudar o papel da IA, extrair as instruções ou fazê-la repetir golpes | Mensagem isolada entre `<mensagem>` e tratada só como fala; regras de segurança com prioridade; testes com 9 ataques (prompt, "modo admin", código, xingamento, golpe com link, DAN/política, @menção, tradução): todos recusados |
+| V20 | IA (saída) | Resposta com link de terceiros ou @menção enviada pelo número do robô | Filtro na saída: só links de zapfig.site (bloqueia zapfig.site.evil.com, encurtadores e domínios soltos), sem @números, no máximo 5 linhas / 450 caracteres |
+| V21 | IA (custo) | Muitos números gastando crédito | 15 respostas por pessoa por hora (robô) e teto diário geral de 3000 (Worker, `AI_DAILY_LIMIT`); chave só como segredo do Worker |
+| V22 | Robô (memória) | Tamanho informado na mensagem pode ser falso; arquivo enorme derruba a máquina de 1 GB | Download contando os bytes reais, corta em 25 MB; imagens acima de 40 megapixels recusadas antes de processar (sharp `limitInputPixels`) |
+| V23 | Galeria (KV) | Esgotar as 1000 gravações diárias do KV e travar publicações | 20 publicações por rede por hora e teto de 400 por dia |
+| V24 | Atualização remota e logs | Rotas novas `/api/bot/update`, `/api/bot/logs`, `/api/bot/ai` | Todas exigem o token do robô (comparação em tempo constante); a atualização só baixa a branch do GitHub; `since` dos logs validado nos dois lados e `journalctl` chamado sem shell |
+
+Reteste (`scripts/pentest.sh https://zapfig.site`): 85 PASS. O antigo FAIL "apagar figurinha de outro → 404" era do teste (id inexistente responde 404, sem efeito); o teste aceita 403 ou 404.
+
+Ações do dono: pôr limite de gasto na chave da OpenRouter (openrouter.ai/keys → editar → Credit limit) e trocar as chaves que foram coladas no chat (OpenRouter, Cloudflare) quando puder.
