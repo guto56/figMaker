@@ -258,14 +258,22 @@ async function start() {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     for (const m of messages) {
-      // mensagens que chegaram com o robô desligado vêm como 'append': responde se forem recentes
-      if (type !== 'notify') {
-        const ts = Number(m.messageTimestamp || 0) * 1000
-        if (!ts || Date.now() - ts > 30 * 60 * 1000) continue
+      // primeira mensagem de um contato novo costuma chegar antes ilegível ("aguardando mensagem"):
+      // não marca como tratada; o WhatsApp reenvia em seguida, com o mesmo id, já legível
+      if (!m.message || m.messageStubType) {
+        if (m.messageStubType && !m.key.fromMe) console.log(`mensagem ainda ilegível de ${m.key.remoteJid} (aguardando reenvio)`)
+        continue
       }
+      const ts = Number(m.messageTimestamp || 0) * 1000
+      const age = ts ? Date.now() - ts : 0
+      // mensagens que chegaram com o robô desligado vêm como 'append': responde códigos se forem recentes
+      if (type !== 'notify' && (!ts || age > 30 * 60 * 1000)) continue
       if (handled.has(m.key.id)) continue
+      if (handled.size > 5000) handled.clear()
       handled.add(m.key.id)
-      handle(sock, m, type === 'notify').catch((e) => console.error(e?.message))
+      // reenvio de mensagem que estava ilegível pode vir como 'append': se for de agora, conversa normal
+      const live = type === 'notify' || age < 3 * 60 * 1000
+      handle(sock, m, live).catch((e) => console.error(e?.message))
     }
   })
 }
