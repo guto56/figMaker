@@ -97,8 +97,20 @@ const textOf = (m) => {
   return c.conversation || c.extendedTextMessage?.text || ''
 }
 
+/** Baixa a mídia contando os bytes de verdade (o tamanho informado na mensagem pode ser falso). */
 async function download(sock, m) {
-  return downloadMediaMessage(m, 'buffer', {}, { reuploadRequest: sock.updateMediaMessage })
+  const stream = await downloadMediaMessage(m, 'stream', {}, { reuploadRequest: sock.updateMediaMessage })
+  const chunks = []
+  let total = 0
+  for await (const chunk of stream) {
+    total += chunk.length
+    if (total > MAX_MEDIA) {
+      stream.destroy?.()
+      throw new Error('arquivo grande demais')
+    }
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
 }
 
 // fila: uma figurinha gerada por vez (a máquina é pequena)
@@ -236,13 +248,22 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       await say(sock, jid, '⚠️ Não consegui baixar esse arquivo. Pode mandar de novo?', m)
       return
     }
+    // imagem gigante (resolução absurda) derruba a máquina pequena: recusa antes de processar
+    if (s.media.type === 'image') {
+      const meta = await sharp(s.media.data, { limitInputPixels: false }).metadata().catch(() => null)
+      if (!meta || (meta.width || 0) * (meta.height || 0) > 40_000_000) {
+        end(s)
+        await say(sock, jid, '📦 Essa imagem é grande demais. Mande uma foto normal da galeria.', m)
+        return
+      }
+    }
     if (s.media.type === 'sticker') {
       // a figurinha já vem recortada: guarda o original e prepara uma versão editável
       const original = s.media.data
       try {
         s.media = s.media.animated
-          ? { type: 'gif', ext: 'gif', data: await sharp(original, { animated: true }).gif().toBuffer(), sticker: original, animated: true }
-          : { type: 'image', ext: 'png', data: await sharp(original).png().toBuffer(), sticker: original, animated: false }
+          ? { type: 'gif', ext: 'gif', data: await sharp(original, { animated: true, limitInputPixels: 40_000_000 }).gif().toBuffer(), sticker: original, animated: true }
+          : { type: 'image', ext: 'png', data: await sharp(original, { limitInputPixels: 40_000_000 }).png().toBuffer(), sticker: original, animated: false }
       } catch {
         end(s)
         await say(sock, jid, '⚠️ Não consegui abrir essa figurinha. Tente outra, ou mande foto ou vídeo.', m)

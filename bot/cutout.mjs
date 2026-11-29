@@ -29,7 +29,7 @@ async function getSession() {
  */
 export async function removeBackground(input, outline = 10) {
   // foto em RGB de 3 canais, girada certo e reduzida (até 1024 px): menos memória na máquina pequena
-  const { data: rgb, info } = await sharp(input, { failOn: 'none' })
+  const { data: rgb, info } = await sharp(input, { failOn: 'none', limitInputPixels: 40_000_000 })
     .rotate()
     .resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true })
     .toColourspace('srgb')
