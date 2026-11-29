@@ -356,19 +356,36 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download }
         if (a === OPT.noText) return askSound(sock, s)
         s.textPosition = a === OPT.textTop ? 'top' : a === OPT.textBoth ? 'both' : 'bottom'
         s.stage = 'text-input'
+        s.topLine = null
         return say(sock, jid, s.textPosition === 'both'
-          ? `✍️ Digite a linha de *cima*, pule uma linha e digite a de *baixo*\n_Ex.:_\nQUANDO O PIX CAI\nNA CONTA${BACK_HINT}`
+          ? `✍️ Digite o texto de *cima* e envie${BACK_HINT}`
           : `✍️ Digite o texto e envie (até 40 letras)${BACK_HINT}`)
 
       case 'text-input': {
         if (vote) return
-        if (isBack(m)) return askText(sock, s)
+        if (isBack(m)) {
+          // na linha de baixo, voltar refaz a de cima
+          if (s.textPosition === 'both' && s.topLine) {
+            s.topLine = null
+            return say(sock, jid, `✍️ Digite o texto de *cima* e envie${BACK_HINT}`)
+          }
+          return askText(sock, s)
+        }
         const t = textOf(m).trim()
         if (!t) return
         if (s.textPosition === 'both') {
-          const parts = t.split(/\r?\n| \/ /).map((x) => x.trim()).filter(Boolean)
-          if (parts.length < 2) return say(sock, jid, '✍️ Faltou a linha de baixo. Mande as duas linhas, uma embaixo da outra.')
-          s.text = `${parts[0].slice(0, 40)}\n${parts.slice(1).join(' ').slice(0, 40)}`
+          const lines = t.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+          // mandou as duas de uma vez (uma embaixo da outra): aceita
+          if (!s.topLine && lines.length >= 2) {
+            s.text = `${lines[0].slice(0, 40)}\n${lines.slice(1).join(' ').slice(0, 40)}`
+            return askSound(sock, s)
+          }
+          if (!s.topLine) {
+            s.topLine = t.replace(/\s+/g, ' ').slice(0, 40)
+            return say(sock, jid, `✍️ Agora digite o texto de *baixo* e envie${BACK_HINT}`)
+          }
+          s.text = `${s.topLine}\n${t.replace(/\s+/g, ' ').slice(0, 40)}`
+          s.topLine = null
         } else {
           s.text = t.replace(/\s+/g, ' ').slice(0, 40)
         }
