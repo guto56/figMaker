@@ -728,9 +728,10 @@ async function heartbeat(req: Request, env: Env) {
   if (update) await stDel(env, 'bot:update')
   // números sem limite no robô (lista guardada no KV, editada pelo dono)
   const unlimited = (await stGet<string[]>(env, 'bot:unlimited')) ?? []
+  const ignored = (await stGet<string[]>(env, 'bot:ignored')) ?? []
   const logs = await stGet<string>(env, 'bot:logsreq')
   if (logs) await stDel(env, 'bot:logsreq')
-  return json({ ok: true, update: !!update, unlimited, logs })
+  return json({ ok: true, update: !!update, unlimited, ignored, logs })
 }
 
 async function notify(env: Env, title: string, message: string, priority: 'high' | 'default') {

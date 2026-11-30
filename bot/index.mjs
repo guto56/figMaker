@@ -18,7 +18,7 @@ import { rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
-import { setExtraUnlimited } from './limits.mjs'
+import { isIgnored, setExtraUnlimited, setIgnored } from './limits.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
 import { attachAudio, oggSeconds, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
@@ -102,6 +102,7 @@ async function heartbeat() {
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined }) })
     const d = await r.json().catch(() => ({}))
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
+    if (Array.isArray(d.ignored)) setIgnored(d.ignored)
     if (d.logs) sendLogs(d.logs)
     if (d.update) selfUpdate()
   } catch { /* site fora do ar: tenta no próximo minuto */ }
@@ -187,6 +188,11 @@ const flow = createFlow({ sendSticker, log: console, ai: aiReply })
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
   if (!jid || m.key.fromMe || jid.endsWith('@g.us') || jid === 'status@broadcast' || jid.endsWith('@newsletter')) return
+  // contas comerciais verificadas (selo azul: operadoras, bancos, lojas) são robôs de atendimento:
+  // responder geraria conversa sem fim entre robôs
+  if (m.verifiedBizName) return
+  const alt = m.key.remoteJidAlt || m.key.participantAlt || ''
+  if (isIgnored(jid) || (alt && isIgnored(alt))) return
   const text = m.message?.conversation || m.message?.extendedTextMessage?.text || ''
   const found = text.match(CODE)
   if (!found) {

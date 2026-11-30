@@ -12,6 +12,15 @@ let extra = []
 export function setExtraUnlimited(list) {
   if (Array.isArray(list)) extra = clean(list)
 }
+// números que o robô ignora por completo (lista do site): robôs de empresas, spam
+let ignored = []
+export function setIgnored(list) {
+  if (Array.isArray(list)) ignored = clean(list)
+}
+export function isIgnored(jid) {
+  const d = String(jid).split('@')[0].replace(/\D/g, '')
+  return ignored.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
+}
 export function isUnlimited(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
   return [...UNLIMITED, ...extra].some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
