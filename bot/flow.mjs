@@ -351,7 +351,14 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (p.sound) {
       const q = p.sound
       delete p.sound
-      const top = (await searchSounds(q).catch(() => []))[0]
+      // busca completa; se não achar, tenta só as primeiras palavras ("lula agora em 2027…" → "lula")
+      let found = await searchSounds(q).catch(() => [])
+      for (const n of [3, 2, 1]) {
+        if (found.length) break
+        const shorter = q.split(/\s+/).slice(0, n).join(' ')
+        if (shorter !== q) found = await searchSounds(shorter).catch(() => [])
+      }
+      const top = found[0]
       if (top) {
         try {
           return await previewAndConfirm(sock, s, await loadSound(top), top.title, 'meme')
