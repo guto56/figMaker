@@ -804,13 +804,14 @@ Ações (use só as que a pessoa pediu, na ordem):
 - {"type":"no_sound"}: sem som.
 - {"type":"generate"}: pode gerar / está pronto / "manda".
 - {"type":"cancel"}: desistiu.
+- {"type":"menu"}: quer criar mas não disse o quê (ex.: "criar do zero", "quero fazer uma figurinha", "como começo", "o que dá pra fazer"). Mostra as opções de criação.
 - {"type":"answer"}: só dúvida ou conversa (nenhuma ação).
-Se a pessoa ainda não mandou imagem e não pediu meme nem desenho, use "answer" e diga que ela pode mandar foto/vídeo/GIF, escrever "meme ..." ou "desenhe ...".
+Quando usar "menu", o reply deve ser só uma frase curta (ex.: "Bora! Escolha como quer criar 👇").
 
 Regras do reply: no máximo 2 linhas curtas, simpático, sem links (exceto https://zapfig.site), sem palavrões; nada de política, religião, sexo, violência, drogas ou ataques a pessoas reais; recuse com gentileza e volte para a figurinha.
 Responda só JSON: {"reply":"...","actions":[...]}`
 
-const AGENT_TYPES = new Set(['meme', 'draw', 'text', 'sound', 'video_sound', 'no_sound', 'generate', 'cancel', 'answer'])
+const AGENT_TYPES = new Set(['menu', 'meme', 'draw', 'text', 'sound', 'video_sound', 'no_sound', 'generate', 'cancel', 'answer'])
 
 async function botAgent(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')

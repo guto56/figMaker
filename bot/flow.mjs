@@ -38,6 +38,9 @@ const OPT = {
   otherSound: '🔁 Outro som',
   searchAgain: '🔎 Buscar de novo',
   back: '⬅️ Voltar',
+  useMine: '📷 Minha foto ou vídeo',
+  aiMeme: '😂 Meme com IA',
+  aiDraw: '🎨 Desenhar com IA',
   moreIdeas: '🔁 Outras ideias',
   newIdea: '✍️ Mudar a ideia',
   drawAgain: '🔁 Desenhar de novo',
@@ -403,6 +406,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     }
     const actions = res.actions || []
     const real = actions.filter((a) => a.type !== 'answer' && !(a.type === 'cancel' && !s))
+    // pedido vago ("criar do zero"): enquete com as formas de criar
+    if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s?.media) {
+      if (s) end(s)
+      return startMenu(sock, user, jid, res.reply)
+    }
     if (res.reply) await say(sock, jid, res.reply)
     if (!real.length) return
     // começa algo novo (meme ou desenho): sessão nova com o resto como pendência
@@ -426,6 +434,13 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
     }
     return resume(sock, s)
+  }
+
+  async function startMenu(sock, user, jid, title) {
+    const s = { user, jid, stage: 'start-menu', pending: {} }
+    sessions.set(user, s)
+    touch(s)
+    await ask(sock, s, title || 'Bora! Escolha como quer criar 👇', [OPT.useMine, OPT.aiMeme, OPT.aiDraw], '')
   }
 
   function addPending(s, a) {
@@ -529,7 +544,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   const AUDIO_ASK = `🎤 *Mande o áudio*\n\n• Grave segurando o microfone\n• Ou envie um vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
-  const POLL_STAGES = ['meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'meme-pick', 'search-pick', 'media-switch']
+  const POLL_STAGES = ['start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'meme-pick', 'search-pick', 'media-switch']
 
   async function step(sock, s, m, vote) {
     touch(s)
@@ -556,6 +571,23 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         Object.assign(s, { media: last.media, origMedia: last.media, hasBg: last.hasBg, steps: null })
         return begin(sock, s)
       }
+
+      case 'start-menu':
+        if (!a) return
+        if (a === OPT.useMine) {
+          end(s)
+          return say(sock, jid, '📷 Manda a foto, vídeo ou GIF que eu transformo em figurinha.')
+        }
+        if (remaining(s.user) <= 0) {
+          end(s)
+          return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
+        }
+        if (a === OPT.aiMeme) {
+          s.stage = 'meme-idea'
+          return say(sock, jid, `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`)
+        }
+        s.stage = 'draw-idea'
+        return say(sock, jid, `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
 
       case 'meme-idea': {
         if (vote) return
