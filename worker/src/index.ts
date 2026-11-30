@@ -639,8 +639,10 @@ Como funciona no robô:
 - Etapas (por enquetes, é só tocar numa opção): 1) Fundo da foto (só foto): manter ou tirar o fundo; 2) Texto: sem texto, embaixo, em cima, ou em cima e embaixo; 3) Som: som do vídeo (se o vídeo tiver som), outro áudio (gravar segurando o microfone ou mandar um vídeo), som de meme (lista ou busca por nome), ou sem som. Antes de gerar, o robô manda uma prévia do som.
 - Em qualquer etapa dá para tocar em "⬅️ Voltar" ou digitar "voltar"; "cancelar" para parar.
 - Som: até 10 segundos. Arquivo até 25 MB. Vídeo usa os primeiros 10 segundos.
-- Limite: 3 figurinhas por dia pelo robô. No site https://zapfig.site é ilimitado e grátis, sem cadastro; lá também tem galeria com figurinhas com som e dá para receber no WhatsApp.
+- Limite: 3 figurinhas por dia pelo robô. No site https://zapfig.site é ilimitado e grátis, sem cadastro; e dá para receber no WhatsApp.
 - Para guardar: tocar e segurar na figurinha → Favoritar. Para ouvir o som: tocar nela.
+- Memes com IA no robô: escrever "meme" e a situação (ex.: "meme quando o pix cai") → a IA sugere 3 memes famosos com texto; escrever "desenhe" e a cena (ex.: "desenhe um gato de óculos") → a IA desenha a imagem. Depois segue para o som. Conta nas 3 do dia.
+- No site, a página https://zapfig.site/memes tem: criar meme com IA, memes famosos e gerar imagem. Não existe mais galeria.
 - Grátis, não precisa baixar app.
 - Figurinha fica com fundo transparente quando escolhe tirar o fundo; mantendo a foto, a imagem inteira vira a figurinha.
 

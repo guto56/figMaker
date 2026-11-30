@@ -37,6 +37,10 @@ const OPT = {
   otherSound: '🔁 Outro som',
   searchAgain: '🔎 Buscar de novo',
   back: '⬅️ Voltar',
+  moreIdeas: '🔁 Outras ideias',
+  newIdea: '✍️ Mudar a ideia',
+  drawAgain: '🔁 Desenhar de novo',
+  useDrawing: '✅ Usar essa imagem',
   redo: '🔁 Refazer com a mesma foto',
   fresh: '🆕 Nova figurinha',
   useNew: '🆕 Usar a nova',
@@ -117,7 +121,7 @@ async function download(sock, m) {
 let queue = Promise.resolve()
 let waiting = 0
 
-export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null }) {
+export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null, memeAi = null }) {
   // IA para quando a pessoa foge do roteiro: no máximo 15 respostas por pessoa por hora
   const aiUse = new Map()
   async function askAi(user, stage, text) {
@@ -144,8 +148,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
   }
   // etapas: com foto são 3 (fundo, texto, som); com vídeo, GIF ou figurinha, 2
-  const total = (s) => (s.hasBg ? 3 : 2)
-  const stepTitle = (s, n, name) => `${n}/${total(s)} · ${name}`
+  const stepsOf = (s) => s.steps || (s.hasBg ? ['bg', 'text', 'sound'] : ['text', 'sound'])
+  const stepTitle = (s, key, name) => {
+    const list = stepsOf(s)
+    return list.length > 1 ? `${list.indexOf(key) + 1}/${list.length} · ${name}` : name
+  }
   const BACK_HINT = '\n\n↩️ Digite *voltar* para a etapa anterior'
 
   function touch(s) {
@@ -289,7 +296,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   async function askBg(sock, s) {
     s.media = s.origMedia
     s.stage = 'bg-choice'
-    await ask(sock, s, stepTitle(s, 1, 'Fundo da foto'), [OPT.keepBg, OPT.cutBg])
+    await ask(sock, s, stepTitle(s, 'bg', 'Fundo da foto'), [OPT.keepBg, OPT.cutBg])
   }
 
   async function askText(sock, s, prefix = '') {
@@ -297,7 +304,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.text = null
     const opts = [OPT.noText, OPT.textBottom, OPT.textTop, OPT.textBoth]
     if (s.hasBg) opts.push(OPT.back)
-    await ask(sock, s, prefix + stepTitle(s, s.hasBg ? 2 : 1, 'Texto na figurinha'), opts)
+    await ask(sock, s, prefix + stepTitle(s, 'text', 'Texto na figurinha'), opts)
   }
 
   /** Som do próprio vídeo que a pessoa mandou (primeiros segundos, iguais aos da figurinha). */
@@ -314,7 +321,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.stage = 'sound-choice'
     const opts = [OPT.noSound, OPT.myAudio, OPT.memeSound, OPT.back]
     if (await videoSound(s)) opts.unshift(OPT.videoSound)
-    await ask(sock, s, stepTitle(s, s.hasBg ? 3 : 2, 'Som da figurinha'), opts)
+    await ask(sock, s, stepTitle(s, 'sound', 'Som da figurinha'), opts)
   }
 
   async function askMeme(sock, s) {
@@ -323,10 +330,73 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await ask(sock, s, 'Escolha um som (você ouve antes)', [...MEME_SOUNDS.map(([l]) => l), OPT.searchSound, OPT.noSound, OPT.back], '')
   }
 
+  /** Meme por IA: a pessoa conta a situação, a IA escolhe 3 memes famosos com texto. */
+  async function memeFromIdea(sock, s, idea) {
+    s.idea = idea.slice(0, 200)
+    await say(sock, s.jid, '😂 Pensando no meme…')
+    const options = await memeAi?.meme(s.idea).catch((e) => e)
+    if (!Array.isArray(options) || !options.length) {
+      s.stage = 'meme-idea'
+      return say(sock, s.jid, `⚠️ ${options?.message || 'Não consegui criar agora.'} Tente descrever de outro jeito.${BACK_HINT}`)
+    }
+    s.aiOptions = options.slice(0, 3)
+    return askMemeOptions(sock, s)
+  }
+
+  async function askMemeOptions(sock, s) {
+    s.stage = 'meme-ai-pick'
+    s.text = null
+    s.audio = null
+    const labels = s.aiOptions.map((o, i) => `${i + 1}. ${[o.top, o.bottom].filter(Boolean).join(' / ')}`.slice(0, 90))
+    await ask(sock, s, 'Escolha o meme', [...labels, OPT.moreIdeas, OPT.newIdea], 'Toque em uma opção 👇')
+  }
+
+  /** Imagem por IA: a pessoa descreve, a IA desenha; depois segue o caminho normal da foto. */
+  async function drawFromIdea(sock, s, idea) {
+    s.idea = idea.slice(0, 200)
+    await say(sock, s.jid, '🎨 Desenhando… (uns segundos)')
+    const img = await memeAi?.image(s.idea).catch((e) => e)
+    if (!Buffer.isBuffer(img)) {
+      s.stage = 'draw-idea'
+      return say(sock, s.jid, `⚠️ ${img?.message || 'Não consegui desenhar agora.'} Tente outra ideia.${BACK_HINT}`)
+    }
+    Object.assign(s, { media: { type: 'image', ext: 'jpg', data: img }, hasBg: cutoutAvailable(), steps: null })
+    s.origMedia = s.media
+    await sock.sendMessage(s.jid, { image: img }).catch(() => {})
+    s.stage = 'draw-confirm'
+    return ask(sock, s, '👆 Ficou assim. Vamos usar?', [OPT.useDrawing, OPT.drawAgain, OPT.newIdea], '')
+  }
+
+  /** "meme ..." ou "desenhe ..." fora de uma conversa. Devolve true se tratou. */
+  async function startAi(sock, m, user, jid) {
+    const raw = textOf(m).trim()
+    const t = norm(raw)
+    const meme = /^memes?\b/.test(t)
+    const draw = /^(desenh|gera(r)? (uma )?imagem|cria(r)? (uma )?imagem)/.test(t)
+    if (!meme && !draw) return false
+    if (!memeAi) return false
+    if (remaining(user) <= 0) {
+      await say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`, m)
+      return true
+    }
+    const old = sessions.get(user)
+    if (old) end(old)
+    const s = { user, jid, stage: meme ? 'meme-idea' : 'draw-idea' }
+    sessions.set(user, s)
+    touch(s)
+    // o que vem depois da palavra-chave é a ideia
+    const idea = raw.replace(/^\s*(memes?|desenh\S*|gerar? (uma )?imagem( de)?|criar? (uma )?imagem( de)?)\s*(de|sobre|com|:)?\s*/i, '').trim()
+    if (idea.length >= 3) return meme ? memeFromIdea(sock, s, idea).then(() => true) : drawFromIdea(sock, s, idea).then(() => true)
+    await say(sock, jid, meme
+      ? `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`
+      : `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
+    return true
+  }
+
   const AUDIO_ASK = `🎤 *Mande o áudio*\n\n• Grave segurando o microfone\n• Ou envie um vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
-  const POLL_STAGES = ['bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'meme-pick', 'search-pick', 'media-switch']
+  const POLL_STAGES = ['meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'meme-pick', 'search-pick', 'media-switch']
 
   async function step(sock, s, m, vote) {
     touch(s)
@@ -356,9 +426,73 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           end(s)
           return say(sock, jid, remaining(s.user) <= 0 ? `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}` : '⏰ Essa já expirou. Mande a foto ou vídeo de novo.')
         }
-        Object.assign(s, { media: last.media, origMedia: last.media, hasBg: last.hasBg })
+        Object.assign(s, { media: last.media, origMedia: last.media, hasBg: last.hasBg, steps: null })
         return begin(sock, s)
       }
+
+      case 'meme-idea': {
+        if (vote) return
+        if (isBack(m)) {
+          end(s)
+          return say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
+        }
+        const idea = textOf(m).trim()
+        if (!idea) return
+        return memeFromIdea(sock, s, idea)
+      }
+
+      case 'meme-ai-pick': {
+        if (!a) return
+        if (a === OPT.moreIdeas) return memeFromIdea(sock, s, s.idea)
+        if (a === OPT.newIdea) {
+          s.stage = 'meme-idea'
+          return say(sock, jid, `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`)
+        }
+        const opt = s.aiOptions?.[s.options.indexOf(a)]
+        if (!opt) return
+        let data
+        try {
+          const r = await fetch(SITE + opt.image)
+          if (!r.ok) throw new Error('imagem')
+          data = Buffer.from(await r.arrayBuffer())
+        } catch {
+          return say(sock, jid, '⚠️ Não consegui abrir esse meme agora. Escolha outro.')
+        }
+        Object.assign(s, { media: { type: 'image', ext: 'jpg', data }, hasBg: false, steps: ['sound'], audio: null })
+        s.origMedia = s.media
+        s.text = opt.top && opt.bottom ? `${opt.top}\n${opt.bottom}` : opt.top || opt.bottom || null
+        s.textPosition = opt.top && opt.bottom ? 'both' : opt.top ? 'top' : 'bottom'
+        // prévia do meme com o texto, antes de escolher o som
+        try {
+          const st = await makeSticker({ data, kind: 'image', ext: 'jpg', text: s.text, textPosition: s.textPosition })
+          const png = await sharp(st.webp).png().toBuffer()
+          await sock.sendMessage(jid, { image: png, caption: '👆 Seu meme' })
+        } catch (e) {
+          log.error?.('prévia do meme', e?.message)
+        }
+        return askSound(sock, s)
+      }
+
+      case 'draw-idea': {
+        if (vote) return
+        if (isBack(m)) {
+          end(s)
+          return say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
+        }
+        const idea = textOf(m).trim()
+        if (!idea) return
+        return drawFromIdea(sock, s, idea)
+      }
+
+      case 'draw-confirm':
+        if (!a) return
+        if (a === OPT.drawAgain) return drawFromIdea(sock, s, s.idea)
+        if (a === OPT.newIdea) {
+          s.stage = 'draw-idea'
+          return say(sock, jid, `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
+        }
+        s.steps = null
+        return begin(sock, s)
 
       case 'bg-choice': {
         if (!a) return
@@ -435,7 +569,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
       case 'sound-choice':
         if (!a) return
-        if (a === OPT.back) return askText(sock, s)
+        if (a === OPT.back) return s.aiOptions ? askMemeOptions(sock, s) : askText(sock, s)
         if (a === OPT.noSound) return generate(sock, s)
         if (a === OPT.videoSound && (await videoSound(s))) return previewAndConfirm(sock, s, s.videoAudio, 'som do vídeo', 'mine')
         if (a === OPT.myAudio) {
@@ -582,15 +716,15 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (wantsToMake) {
       text = null // cai no menu de boas-vindas
     } else if (has(t, ['som', 'audio', 'barulho'])) {
-      text = `🔊 Todas as figurinhas *com som* estão aqui:\n${SITE}/galeria?filtro=som\n\nToque em uma e depois em *Receber no WhatsApp* que eu mando para você.\n\nPara fazer a sua com som, me mande uma foto, vídeo ou GIF.`
+      text = `🔊 Para fazer figurinha *com som*, me mande uma foto, vídeo ou GIF e escolha o som na etapa 🔊.\n\n😂 Ou escreva *meme* e a situação (ex.: _meme quando o pix cai_) que a IA monta o meme.`
     } else if (has(t, ['animada', 'gif', 'mexe'])) {
-      text = `🎞️ Figurinhas animadas:\n${SITE}/galeria?filtro=animada\n\nOu me mande um vídeo ou GIF que eu transformo em figurinha animada.`
+      text = '🎞️ Me mande um vídeo ou GIF que eu transformo em figurinha animada.'
     } else if (has(t, ['lista', 'galeria', 'todas', 'catalogo', 'pacote'])) {
-      text = `📚 Galeria do Zapfig:\n${SITE}/galeria\n\nSó com som: ${SITE}/galeria?filtro=som\nPacotes: ${SITE}/galeria?aba=pacotes`
+      text = `😂 *Memes com IA*\n• Escreva *meme* e a situação (ex.: _meme segunda-feira_)\n• Ou *desenhe* e a cena (ex.: _desenhe um gato tomando café_)\n\nNo site tem também os memes famosos: ${SITE}/memes`
     } else if (has(t, ['limite', 'quantas', 'restam', 'sobrou'])) {
       text = `${quota}\nNo site é à vontade: ${SITE}/criar`
     } else if (has(t, ['site', 'link'])) {
-      text = `🌐 ${SITE}\n\nCriar: ${SITE}/criar\nGaleria: ${SITE}/galeria`
+      text = `🌐 ${SITE}\n\nCriar: ${SITE}/criar\nMemes com IA: ${SITE}/memes`
     } else if (has(t, ['obrigad', 'valeu', 'vlw', 'top', 'show', 'kkk', 'haha'])) {
       text = 'Tamo junto! 😄 Quando quiser outra, é só mandar uma foto, vídeo ou GIF.'
     }
@@ -666,6 +800,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       await safeStep(sock, s, m, null)
       return true
     }
+    // "meme ..." e "desenhe ...": cria com IA
+    if (await startAi(sock, m, user, jid)) return true
     // mensagem solta (texto, áudio, figurinha, contato...): sempre responde, com limite anti-spam
     await reply(sock, m, user, jid, c)
     return true

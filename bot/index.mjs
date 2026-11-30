@@ -183,7 +183,21 @@ async function aiReply(stage, text) {
   if (!r.ok) return null
   return (await r.json().catch(() => ({}))).reply || null
 }
-const flow = createFlow({ sendSticker, log: console, ai: aiReply })
+// memes e imagens por IA (o site guarda as chaves e os limites)
+const memeAi = {
+  async meme(idea) {
+    const r = await api('/api/ai/meme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idea }) })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(d.error || 'IA indisponível')
+    return d.options
+  },
+  async image(prompt) {
+    const r = await api('/api/ai/image', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'IA indisponível')
+    return Buffer.from(await r.arrayBuffer())
+  },
+}
+const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi })
 
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
