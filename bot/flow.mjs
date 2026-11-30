@@ -582,6 +582,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           end(s)
           return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
         }
+        s.fromMenu = true
         if (a === OPT.aiMeme) {
           s.stage = 'meme-idea'
           return say(sock, jid, `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`)
@@ -593,6 +594,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (vote) return
         if (isBack(m)) {
           end(s)
+          if (s.fromMenu) return startMenu(sock, s.user, jid)
           return say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
         }
         const idea = textOf(m).trim()
@@ -640,6 +642,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (vote) return
         if (isBack(m)) {
           end(s)
+          if (s.fromMenu) return startMenu(sock, s.user, jid)
           return say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
         }
         const idea = textOf(m).trim()
