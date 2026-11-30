@@ -512,9 +512,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return
     }
     if (p.text && ['text-choice', 'text-input'].includes(s.stage)) return askText(sock, s)
+    let changed = false
     if (p.text) {
       applyText(s, p.text)
       delete p.text
+      changed = true
     }
     if (p.sound || p.videoSound || p.noSound) {
       s.audio = null
@@ -524,7 +526,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       delete p.generate
       return generate(sock, s)
     }
-    if (s.stage === 'sound-choice' || s.stage === 'sound-confirm') return say(sock, s.jid, '👆 Texto atualizado. Agora toque em uma opção da enquete acima.')
+    if (changed && (s.stage === 'sound-choice' || s.stage === 'sound-confirm')) return say(sock, s.jid, '👆 Texto atualizado. Agora toque em uma opção da enquete acima.')
   }
 
   /** Meme por IA: a pessoa conta a situação, a IA escolhe 3 memes famosos com texto. */
@@ -645,7 +647,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     sessions.set(user, s)
     touch(s)
     // o que vem depois da palavra-chave é a ideia
-    const idea = raw.replace(/^\s*(memes?|desenh\S*|gerar? (uma )?imagem( de)?|criar? (uma )?imagem( de)?)\s*(de|sobre|com|:)?\s*/i, '').trim()
+    const idea = raw.replace(/^\s*(memes?|desenh\S*|gerar? (uma )?imagem( de)?|criar? (uma )?imagem( de)?)\s*(de|do|da|dos|das|sobre|com|:)?\s*/i, '').trim()
     if (idea.length >= 3) return meme ? memeFromIdea(sock, s, idea).then(() => true) : drawFromIdea(sock, s, idea).then(() => true)
     await say(sock, jid, meme
       ? `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`
@@ -1085,6 +1087,21 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       }
       if (s) end(s)
       await startWithMedia(sock, m, user, jid, media)
+      return true
+    }
+    // pedido novo no meio de outra figurinha ("criar", "meme ...", "desenhe ..."): larga a antiga e começa a nova
+    // (menos quando o robô está esperando a pessoa digitar um texto)
+    const tNew = norm(textOf(m))
+    const fresh = /^(criar|cria|crie|criar figurinha|comecar|novidades?)$/.test(tNew) || /^(memes?|desenh)/.test(tNew)
+    if (s && fresh && !['text-input', 'search-input', 'meme-idea', 'draw-idea', 'generating', 'cutting', 'downloading'].includes(s.stage)) {
+      end(s)
+      s = null
+      if (/^(criar|cria|crie|criar figurinha|comecar|novidades?)$/.test(tNew)) {
+        await startMenu(sock, user, jid)
+        return true
+      }
+      if (await startAi(sock, m, user, jid)) return true
+      await runAgent(sock, m, user, jid, textOf(m).trim())
       return true
     }
     if (s && !c.stickerMessage && !['generating', 'cutting'].includes(s.stage)) {
