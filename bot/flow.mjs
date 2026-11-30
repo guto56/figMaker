@@ -486,13 +486,52 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return say(sock, s.jid, `⚠️ ${options?.message || 'Não consegui criar agora.'} Tente descrever de outro jeito.${BACK_HINT}`)
     }
     s.aiOptions = options.slice(0, 3)
+    s.collageSent = false
     return askMemeOptions(sock, s)
+  }
+
+  /** Primeiro quadro da imagem/GIF com o texto do meme, em PNG 512×512. */
+  async function stillWithText(buf, top, bottom) {
+    const frame = await sharp(buf, { animated: false, limitInputPixels: 40_000_000 }).png().toBuffer()
+    const text = top && bottom ? `${top}\n${bottom}` : top || bottom || null
+    const st = await makeSticker({ data: frame, kind: 'image', ext: 'png', text, textPosition: top && bottom ? 'both' : top ? 'top' : 'bottom' })
+    return sharp(st.webp).png().toBuffer()
+  }
+
+  /** Uma imagem com as opções lado a lado, numeradas, para a pessoa ver antes de escolher. */
+  async function optionsCollage(options) {
+    const tiles = []
+    for (const o of options) {
+      try {
+        const r = await fetch(SITE + o.image)
+        if (!r.ok) throw new Error('imagem')
+        tiles.push(await stillWithText(Buffer.from(await r.arrayBuffer()), o.top, o.bottom))
+      } catch {
+        tiles.push(null)
+      }
+    }
+    if (!tiles.some(Boolean)) return null
+    const T = 512, G = 16
+    const W = tiles.length * T + (tiles.length + 1) * G
+    const layers = []
+    tiles.forEach((t, i) => {
+      const left = G + i * (T + G)
+      if (t) layers.push({ input: t, left, top: G })
+      const badge = Buffer.from(`<svg width="72" height="72"><circle cx="36" cy="36" r="34" fill="#c2501b" stroke="#fff" stroke-width="4"/><text x="36" y="50" font-size="40" font-family="Arial, sans-serif" font-weight="700" fill="#fff" text-anchor="middle">${i + 1}</text></svg>`)
+      layers.push({ input: badge, left: left + 8, top: G + 8 })
+    })
+    return sharp({ create: { width: W, height: T + 2 * G, channels: 3, background: '#eeeeeb' } }).composite(layers).jpeg({ quality: 82 }).toBuffer()
   }
 
   async function askMemeOptions(sock, s) {
     s.stage = 'meme-ai-pick'
     s.text = null
     s.audio = null
+    if (!s.collageSent) {
+      const img = await optionsCollage(s.aiOptions).catch(() => null)
+      if (img) await sock.sendMessage(s.jid, { image: img, caption: '👆 Opções 1, 2 e 3' }).catch(() => {})
+      s.collageSent = true
+    }
     const labels = s.aiOptions.map((o, i) => `${i + 1}. ${[o.top, o.bottom].filter(Boolean).join(' / ')}`.slice(0, 90))
     await ask(sock, s, 'Escolha o meme', [...labels, OPT.moreIdeas, OPT.newIdea], 'Toque em uma opção 👇')
   }
@@ -612,14 +651,18 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         const opt = s.aiOptions?.[s.options.indexOf(a)]
         if (!opt) return
         let data
+        const gif = opt.kind === 'gif' && opt.media
         try {
-          const r = await fetch(SITE + opt.image)
+          const r = await fetch(SITE + (gif ? opt.media : opt.image))
           if (!r.ok) throw new Error('imagem')
           data = Buffer.from(await r.arrayBuffer())
+          if (data.length > MAX_MEDIA) throw new Error('grande')
         } catch {
           return say(sock, jid, '⚠️ Não consegui abrir esse meme agora. Escolha outro.')
         }
-        Object.assign(s, { media: { type: 'image', ext: 'jpg', data }, hasBg: false, steps: ['sound'], audio: null })
+        const ext = gif ? (/\.(mp4|webm)/i.test(decodeURIComponent(opt.media)) ? 'mp4' : 'gif') : 'jpg'
+        Object.assign(s, { media: { type: gif ? 'gif' : 'image', ext, data }, hasBg: false, steps: ['sound'], audio: null })
+        s.stillPreview = gif ? opt.image : null
         s.origMedia = s.media
         s.text = opt.top && opt.bottom ? `${opt.top}\n${opt.bottom}` : opt.top || opt.bottom || null
         s.textPosition = opt.top && opt.bottom ? 'both' : opt.top ? 'top' : 'bottom'
@@ -627,11 +670,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           applyText(s, s.pending.text)
           delete s.pending.text
         }
-        // prévia do meme com o texto, antes de escolher o som
+        // prévia do meme com o texto, antes de escolher o som (GIF: primeiro quadro)
         try {
-          const st = await makeSticker({ data, kind: 'image', ext: 'jpg', text: s.text, textPosition: s.textPosition })
-          const png = await sharp(st.webp).png().toBuffer()
-          await sock.sendMessage(jid, { image: png, caption: '👆 Seu meme' })
+          const base = gif ? Buffer.from(await (await fetch(SITE + opt.image)).arrayBuffer()) : data
+          const [top, bottom] = s.textPosition === 'both' ? s.text.split('\n') : s.textPosition === 'top' ? [s.text, ''] : ['', s.text || '']
+          const png = await stillWithText(base, top, bottom)
+          await sock.sendMessage(jid, { image: png, caption: gif ? '👆 Seu meme (vai ficar animado)' : '👆 Seu meme' })
         } catch (e) {
           log.error?.('prévia do meme', e?.message)
         }

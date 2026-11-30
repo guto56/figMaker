@@ -735,10 +735,37 @@ async function aiMeme(req: Request, env: Env) {
       const options = (out.opcoes ?? []).slice(0, 3).map((o: any) => ({ id: `imgflip-${t.id}`, title: t.name, image: proxied(t.url), top: capLine(o.cima), bottom: capLine(o.baixo) }))
       return options.length ? json({ options }) : err('A IA não conseguiu agora. Tente de novo.', 502)
     }
-    // escolhe os modelos (entre os 80 mais usados de 1 e 2 caixas) e escreve os textos
-    const pool = all.filter((m) => m.boxes <= 2).slice(0, 80)
+    // escolhe entre os 100 memes mais usados do Imgflip; pedido de pessoa/personagem/cena específica vira busca de GIF
+    const pool = all.slice(0, 100)
     const lista = pool.map((m, i) => `${i + 1}. ${m.name}`).join('\n')
-    const out = await openrouter(env, MEME_SYSTEM, `Modelos disponíveis:\n${lista}\n\nTema: <pedido>${idea}</pedido>\nEscolha 3 modelos DIFERENTES (pelo número) que combinem com o tema e escreva o texto de cada um. Formato: {"opcoes":[{"n":1,"cima":"...","baixo":"..."}]}`)
+    const ask = () => openrouter(env, MEME_SYSTEM, `Modelos de meme (Imgflip):\n${lista}\n\nTema: <pedido>${idea}</pedido>
+Se o pedido cita uma pessoa famosa, personagem, animal ou cena específica que NÃO está claramente na lista (ex.: "will smith", "gatinho", "faustão"), use especifico=true e "busca" com 2 a 4 palavras em inglês para achar GIFs desse meme (ex.: "will smith slap", "cute kitten", "faustao").
+Escreva 3 opções de texto. Se especifico=false, cada opção usa um modelo DIFERENTE da lista (pelo número "n").
+Formato: {"especifico":false,"busca":"","opcoes":[{"n":1,"cima":"...","baixo":"..."}]}`)
+    // a IA às vezes devolve JSON quebrado: tenta de novo uma vez
+    const out: any = await ask().catch(() => ask()).catch(() => ({}))
+    // pedido curto ("gatinho", "faustão") que não é o nome de um meme da lista: busca o GIF mesmo que a IA não marque
+    const short = idea.split(/\s+/).filter(Boolean).length <= 3 && !pool.some((m) => m.name.toLowerCase().includes(idea.toLowerCase()))
+    if ((out.especifico || short) && (out.busca || idea)) {
+      const res = await klipy(env, new URL(`https://x/?type=gifs&q=${encodeURIComponent(String(out.busca || idea).slice(0, 60))}`))
+      let items = res.ok ? (((await res.json()) as any).items ?? []) : []
+      if (!items.length && !out.busca) items = []
+      if (!items.length && out.busca && out.busca !== idea) {
+        const r2 = await klipy(env, new URL(`https://x/?type=gifs&q=${encodeURIComponent(idea.slice(0, 60))}`))
+        items = r2.ok ? (((await r2.json()) as any).items ?? []) : []
+      }
+      const texts = (out.opcoes ?? []).slice(0, 3)
+      const options = items.slice(0, 3).map((g: any, i: number) => ({
+        id: g.id,
+        title: String(g.title || out.busca).slice(0, 60),
+        image: g.preview,
+        media: g.full,
+        kind: 'gif',
+        top: capLine(texts[i % Math.max(1, texts.length)]?.cima),
+        bottom: capLine(texts[i % Math.max(1, texts.length)]?.baixo),
+      }))
+      if (options.length) return json({ options })
+    }
     const options = (out.opcoes ?? [])
       .map((o: any) => ({ t: pool[Number(o.n) - 1], o }))
       .filter((x: any) => x.t)
