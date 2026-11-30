@@ -306,6 +306,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.media = s.origMedia
     s.stage = 'bg-choice'
     await ask(sock, s, stepTitle(s, 'bg', 'Fundo da foto'), [OPT.keepBg, OPT.cutBg])
+    if (s.pending?.bg) return resume(sock, s)
   }
 
   async function askText(sock, s, prefix = '') {
@@ -344,6 +345,14 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (p.sound) {
       const q = p.sound
       delete p.sound
+      const top = (await searchSounds(q).catch(() => []))[0]
+      if (top) {
+        try {
+          return await previewAndConfirm(sock, s, await loadSound(top), top.title, 'meme')
+        } catch {
+          /* som não carregou: mostra a lista */
+        }
+      }
       return soundResults(sock, s, q)
     }
     if (s.audio) return previewAndConfirm(sock, s, s.audio, 'som do vídeo', 'mine')
@@ -379,7 +388,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   const describe = (s, user = s?.user) => {
     if (!s || s.stage === 'after') return `sem conversa (ainda não mandou imagem); figurinhas que ainda pode fazer hoje: ${remaining(user) === Infinity ? 'sem limite' : remaining(user)}`
     const media = s.media ? (s.media.type === 'video' ? `vídeo${s.videoAudio ? ' com som' : ''}` : s.media.type) : 'nenhuma'
-    return `etapa: ${(s.question || s.stage).replace(/\n/g, ' ')}; imagem: ${media}; texto: ${s.text ? s.text.replace(/\n/g, ' / ') : 'nenhum'}; som: ${s.audio ? 'escolhido' : 'nenhum'}`
+    const opts = s.options && POLL_STAGES.includes(s.stage) ? `; opções: ${s.options.map((o, i) => `${i + 1}) ${o}`).join(' ')}` : ''
+    return `etapa: ${(s.question || s.stage).replace(/\n/g, ' ')}${opts}; imagem: ${media}; texto: ${s.text ? s.text.replace(/\n/g, ' / ') : 'nenhum'}; som: ${s.audio ? 'escolhido' : 'nenhum'}`
   }
   const busy = (s) => s && ['generating', 'cutting', 'downloading'].includes(s.stage)
 
@@ -404,10 +414,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       const r = await askAi(user, describe(s, user), text)
       return say(sock, jid, r || (s ? '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).' : WELCOME))
     }
-    const actions = res.actions || []
+    // "gerar" só quando a pessoa pediu com essas palavras (a IA às vezes acrescenta sozinha)
+    const wantsGo = /\b(manda|mande|envia|envie|gera|gerar|gere|finaliza|pronto|pode ser|pode mandar|ta bom|tá bom|ficou bom|faz|faça|cria)\b/i.test(text)
+    const actions = (res.actions || []).filter((a) => a.type !== 'generate' || wantsGo)
     const real = actions.filter((a) => a.type !== 'answer' && !(a.type === 'cancel' && !s))
     // pedido vago ("criar do zero"): enquete com as formas de criar
-    if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s?.media) {
+    if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s) {
       if (s) end(s)
       return startMenu(sock, user, jid, res.reply)
     }
@@ -445,16 +457,42 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
   function addPending(s, a) {
     s.pending ||= {}
-    if (a.type === 'text') s.pending.text = a
+    if (a.type === 'text' && ((a.top || '').trim() || (a.bottom || '').trim())) s.pending.text = a
     if (a.type === 'sound') s.pending.sound = a.query
     if (a.type === 'video_sound') s.pending.videoSound = true
     if (a.type === 'no_sound') s.pending.noSound = true
     if (a.type === 'generate') s.pending.generate = true
+    if (a.type === 'pick') s.pending.pick = a.n
+    if (a.type === 'cutout') s.pending.bg = 'cut'
+    if (a.type === 'keep_bg') s.pending.bg = 'keep'
+    if (a.type === 'back') s.pending.back = true
   }
+
+  // resposta "como se tivesse tocado" na enquete atual
+  const fake = (s, text) => ({ key: { remoteJid: s.jid, id: `ia-${Date.now()}-${Math.random()}` }, message: { conversation: String(text) } })
 
   /** Continua de onde a pessoa está, usando o que ficou pendente. */
   async function resume(sock, s) {
     const p = s.pending || {}
+    // escolhas faladas: "a segunda", "tira o fundo", "volta"
+    if (p.pick && s.options && POLL_STAGES.includes(s.stage)) {
+      const n = Math.min(p.pick, s.options.length)
+      delete p.pick
+      return safeStep(sock, s, fake(s, n), null)
+    }
+    if (p.bg && s.stage === 'bg-choice' && s.options) {
+      const n = s.options.indexOf(p.bg === 'cut' ? OPT.cutBg : OPT.keepBg) + 1
+      delete p.bg
+      if (n > 0) return safeStep(sock, s, fake(s, n), null)
+    }
+    if (p.back) {
+      delete p.back
+      const n = s.options ? s.options.indexOf(OPT.back) + 1 : 0
+      if (n > 0 && POLL_STAGES.includes(s.stage)) return safeStep(sock, s, fake(s, n), null)
+      if (['text-input', 'audio-input', 'search-input', 'meme-idea', 'draw-idea'].includes(s.stage)) return safeStep(sock, s, fake(s, 'voltar'), null)
+      if (s.aiOptions) return askMemeOptions(sock, s)
+      return say(sock, s.jid, '👆 Toque em uma opção da enquete acima.')
+    }
     if (['bg-choice', 'cut-confirm', 'meme-ai-pick', 'draw-confirm', 'meme-idea', 'draw-idea', 'media-switch'].includes(s.stage)) {
       // ainda não chegou na parte do texto ou do som: só guarda e lembra a etapa
       if (p.text || p.sound || p.videoSound || p.noSound) return say(sock, s.jid, '👍 Anotado! Primeiro, toque em uma opção da enquete acima 👆')
@@ -560,8 +598,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const draw = /^(desenh|gera(r)? (uma )?imagem|cria(r)? (uma )?imagem)/.test(t)
     if (!meme && !draw) return false
     if (!memeAi) return false
-    // pedido com som ou texto junto ("meme do gato com som do faustão"): a IA separa as partes
-    if (agent && /\b(som|audio|texto|escrito|escrevendo|frase|legenda)\b/.test(t)) return false
+    // com a IA ligada, pedido com detalhes ("meme do gato com som do faustão") vai para ela, que separa as partes
+    if (agent && t.split(/\s+/).length > 1) return false
     if (remaining(user) <= 0) {
       await say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`, m)
       return true

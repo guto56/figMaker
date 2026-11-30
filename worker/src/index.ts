@@ -950,15 +950,23 @@ Ações (use só as que a pessoa pediu, na ordem):
 - {"type":"video_sound"}: usar o som do vídeo que ela mandou.
 - {"type":"no_sound"}: sem som.
 - {"type":"generate"}: pode gerar / está pronto / "manda".
+- {"type":"pick","n":2}: escolheu uma opção da enquete/lista atual (ex.: "a segunda", "o do gato" → número da opção que combina; as opções vêm no contexto).
+- {"type":"cutout"}: tirar o fundo da foto. {"type":"keep_bg"}: manter a foto inteira.
+- {"type":"back"}: voltar uma etapa / mudar algo anterior.
 - {"type":"cancel"}: desistiu.
 - {"type":"menu"}: quer criar mas não disse o quê (ex.: "criar do zero", "quero fazer uma figurinha", "como começo", "o que dá pra fazer"). Mostra as opções de criação.
 - {"type":"answer"}: só dúvida ou conversa (nenhuma ação).
+IMPORTANTE:
+- Se o contexto tem "opções:", frases como "a segunda", "a 2", "o segundo", "a primeira", "essa do meio", "a última" são escolha ("pick") daquela lista, NUNCA um tema novo de meme.
+- "outras", "mais opções", "nenhuma dessas", "não gostei" com opções na tela = "pick" da opção de outras ideias/buscar de novo/outro som que estiver na lista.
+- Só use "meme" ou "draw" se a pessoa pedir claramente uma figurinha/imagem NOVA.
+- Só use "generate" se a pessoa disser para gerar/mandar/finalizar ("pode mandar", "gera", "tá bom assim").
 Quando usar "menu", o reply deve ser só uma frase curta (ex.: "Bora! Escolha como quer criar 👇").
 
 Regras do reply: no máximo 2 linhas curtas, simpático, sem links (exceto https://zapfig.site), sem palavrões; nada de política, religião, sexo, violência, drogas ou ataques a pessoas reais; recuse com gentileza e volte para a figurinha.
 Responda só JSON: {"reply":"...","actions":[...]}`
 
-const AGENT_TYPES = new Set(['menu', 'meme', 'draw', 'text', 'sound', 'video_sound', 'no_sound', 'generate', 'cancel', 'answer'])
+const AGENT_TYPES = new Set(['pick', 'cutout', 'keep_bg', 'back', 'menu', 'meme', 'draw', 'text', 'sound', 'video_sound', 'no_sound', 'generate', 'cancel', 'answer'])
 
 async function botAgent(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
@@ -971,7 +979,8 @@ async function botAgent(req: Request, env: Env) {
   if (used >= Number(env.AI_DAILY_LIMIT || 3000)) return err('Limite diário da IA.', 429)
   await stPut(env, `ai:${day}`, used + 1, 3 * 86400)
   try {
-    const out = await openrouter(env, AGENT_SYSTEM, `[Contexto: ${String(body.context ?? 'sem conversa').slice(0, 400)}]\n<mensagem>\n${text}\n</mensagem>`, 300)
+    const call = () => openrouter(env, AGENT_SYSTEM, `[Contexto: ${String(body.context ?? 'sem conversa').slice(0, 600)}]\n<mensagem>\n${text}\n</mensagem>`, 300)
+    const out = await call().catch(() => call())
     const str = (v: unknown, n: number) => String(v ?? '').replace(/https?:\/\/\S+|www\.\S+|@\d+/gi, '').replace(/\s+/g, ' ').trim().slice(0, n)
     const actions = (Array.isArray(out.actions) ? out.actions : [])
       .filter((a: any) => a && AGENT_TYPES.has(a.type))
@@ -982,6 +991,7 @@ async function botAgent(req: Request, env: Env) {
         ...(a.prompt !== undefined && { prompt: str(a.prompt, 200) }),
         ...(a.query !== undefined && { query: str(a.query, 60) }),
         ...(a.type === 'text' && { top: str(a.top, 40).toUpperCase(), bottom: str(a.bottom, 40).toUpperCase() }),
+        ...(a.type === 'pick' && { n: Math.max(1, Math.min(12, Number(a.n) || 1)) }),
       }))
     return json({ reply: safeReply(String(out.reply ?? ''), 300), actions: actions.length ? actions : [{ type: 'answer' }] })
   } catch {
