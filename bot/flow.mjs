@@ -399,7 +399,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
   /* ---------- conversa com IA: o que a pessoa escreve vira ações ---------- */
   const describe = (s, user = s?.user) => {
-    if (!s || s.stage === 'after') return `sem conversa (ainda não mandou imagem); figurinhas que ainda pode fazer hoje: ${remaining(user) === Infinity ? 'sem limite' : remaining(user)}`
+    if (!s || s.stage === 'after' || (!s.media && ['start-menu', 'meme-idea', 'draw-idea'].includes(s.stage))) return `sem conversa (ainda não mandou imagem); figurinhas que ainda pode fazer hoje: ${remaining(user) === Infinity ? 'sem limite' : remaining(user)}`
     const media = s.media ? (s.media.type === 'video' ? `vídeo${s.videoAudio ? ' com som' : ''}` : s.media.type) : 'nenhuma'
     const opts = s.options && POLL_STAGES.includes(s.stage) ? `; opções: ${s.options.map((o, i) => `${i + 1}) ${o}`).join(' ')}` : ''
     return `etapa: ${(s.question || s.stage).replace(/\n/g, ' ')}${opts}; imagem: ${media}; texto: ${s.text ? s.text.replace(/\n/g, ' / ') : 'nenhum'}; som: ${s.audio ? 'escolhido' : 'nenhum'}`
@@ -422,7 +422,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s = null
     }
     if (busy(s)) return say(sock, jid, '⏳ Espera eu terminar a figurinha anterior.')
-    const res = agent ? await agent(describe(s, user), text).catch(() => null) : null
+    // memória curta: as últimas mensagens da pessoa (10 min), para entender "ele", "isso", "essa"
+    const hist = (recent.get(user) || []).filter((h) => Date.now() - h.at < 600_000)
+    const ctx = describe(s, user) + (hist.length ? `; mensagens anteriores da pessoa: ${hist.map((h) => `"${h.t}"`).join(' | ')}` : '')
+    recent.set(user, [...hist, { t: text.slice(0, 120), at: Date.now() }].slice(-3))
+    const res = agent ? await agent(ctx, text).catch(() => null) : null
     if (!res) {
       const r = await askAi(user, describe(s, user), text)
       return say(sock, jid, r || (s ? '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).' : WELCOME))
@@ -431,13 +435,24 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const wantsGo = /\b(manda|mande|envia|envie|gera|gerar|gere|finaliza|pronto|pode ser|pode mandar|ta bom|tá bom|ficou bom|faz|faça|cria)\b/i.test(text)
     const actions = (res.actions || []).filter((a) => a.type !== 'generate' || wantsGo)
     const real = actions.filter((a) => a.type !== 'answer' && !(a.type === 'cancel' && !s))
+    // já viu o menu e continua descrevendo o que quer: em vez de mandar o menu de novo, faz o meme com o que escreveu
+    const sawMenu = s && !s.media && ['start-menu', 'meme-idea'].includes(s.stage)
+    if (sawMenu && !real.some((a) => ['meme', 'draw', 'cancel'].includes(a.type)) && norm(text).split(/\s+/).length >= 2) {
+      if (remaining(user) <= 0) return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
+      end(s)
+      s = { user, jid, stage: 'starting', pending: {} }
+      sessions.set(user, s)
+      touch(s)
+      for (const a of real) addPending(s, a)
+      return memeFromIdea(sock, s, text)
+    }
     // pedido vago ("criar do zero"): enquete com as formas de criar
     if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s) {
       if (s) end(s)
       if (res.reply && !/^bora/i.test(res.reply.trim())) await say(sock, jid, res.reply)
       return startMenu(sock, user, jid)
     }
-    if (res.reply) await say(sock, jid, res.reply)
+    if (res.reply && !/^bora!? escolha como/i.test(res.reply.trim())) await say(sock, jid, res.reply)
     if (!real.length) return
     // começa algo novo (meme ou desenho): sessão nova com o resto como pendência
     const first = real.findIndex((a) => a.type === 'meme' || a.type === 'draw')
@@ -992,6 +1007,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
   const WELCOME = `Oi! Eu sou o robô do Zapfig 🤖\n\n📷 Mande uma *foto, vídeo ou GIF*\n😂 Ou escreva *meme* + o que quer\n     _ex.: meme do chaves_\n🎨 Ou escreva *desenhe* + a ideia\n     _ex.: desenhe um gato de óculos_\n\nDá pra colocar texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
+  const recent = new Map() // pessoa → últimas mensagens (para a IA entender o contexto)
   const REPLY_GAP_MS = 8 * 1000
   const has = (t, words) => t.split(/\s+/).some((w) => words.some((x) => w.startsWith(x)))
 

@@ -956,6 +956,11 @@ Ações (use só as que a pessoa pediu, na ordem):
 - {"type":"cancel"}: desistiu.
 - {"type":"menu"}: quer criar mas não disse o quê (ex.: "criar do zero", "quero fazer uma figurinha", "como começo", "o que dá pra fazer"). Mostra as opções de criação.
 - {"type":"answer"}: só dúvida ou conversa (nenhuma ação).
+PEDIDOS COM PESSOA + FRASE (muito comum):
+- "do bolsonaro falando não tenho paz", "a do lula dizendo faz o L", "o faustão gritando errou": é meme da pessoa + som da frase → [{"type":"meme","idea":"<pessoa>"},{"type":"sound","query":"<pessoa> <frase>"}]. Não mostre menu.
+- Se a pessoa já descreveu o que quer (pessoa, personagem, situação), NUNCA responda com "menu": use "meme".
+- "menu" é só para pedidos vagos SEM nenhum tema ("criar", "quero fazer uma", "como começo").
+
 AJUDA / PROBLEMAS (use "answer" e ajude de verdade, sem mostrar menu):
 - "a figurinha não funciona/não aparece em outras conversas", "como uso em outro chat", "sumiu": toque e segure na figurinha → *Favoritar* ⭐. Depois, em qualquer conversa, toque no ícone de figurinha 🙂 ao lado do campo de texto → aba ⭐ Favoritas.
 - "não tem som", "o som não toca": toque na figurinha para tocar; o som só funciona no WhatsApp atualizado (de quem manda e de quem recebe). Se acabou de chegar e não toca, favorite e tente de novo.
@@ -1007,6 +1012,12 @@ async function botAgent(req: Request, env: Env) {
         ...(a.type === 'text' && { top: str(a.top, 40).toUpperCase(), bottom: str(a.bottom, 40).toUpperCase() }),
         ...(a.type === 'pick' && { n: Math.max(1, Math.min(12, Number(a.n) || 1)) }),
       }))
+    // a IA às vezes manda o menu mesmo com um tema na mensagem ("e do bolsonaro"): vira meme do tema
+    if (actions.length === 1 && actions[0].type === 'menu') {
+      const STOP = new Set('e o a os as do da dos das de um uma uns umas quero queria faz faca fazer criar cria crie figurinha figurinhas meme memes pra para com que ele ela isso essa esse ai aí me manda mande por favor pfv tipo sobre agora oi ola olá bora vamos zero novo nova inicio início comeco começo outra outro alguma algum qualquer'.split(' '))
+      const left = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w))
+      if (left.length) actions.splice(0, 1, { type: 'meme', idea: left.join(' ').slice(0, 120) })
+    }
     return json({ reply: safeReply(String(out.reply ?? ''), 300), actions: actions.length ? actions : [{ type: 'answer' }] })
   } catch {
     return err('IA indisponível.', 502)
