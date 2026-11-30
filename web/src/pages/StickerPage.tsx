@@ -18,14 +18,14 @@ export default function StickerPage() {
   }, [id])
   return (
     <div className="wrap py-10">
-      <Link to="/galeria" className="btn-ghost -ml-3 text-muted">Voltar para a galeria</Link>
+      <Link to="/" className="btn-ghost -ml-3 text-muted">Voltar para o início</Link>
       <div className="mt-4">
         {s && <StickerDetail sticker={s} page />}
         {!s && !err && <p className="text-muted">Carregando…</p>}
         {err && (
           <div className="panel p-8">
             <h1 className="text-3xl">{err}</h1>
-            <Link to="/galeria" className="btn-main mt-6">Ver a galeria</Link>
+            <Link to="/memes" className="btn-main mt-6">Fazer um meme</Link>
           </div>
         )}
       </div>

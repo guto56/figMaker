@@ -1,10 +1,10 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import Home from './pages/Home'
 
 const Maker = lazy(() => import('./pages/Maker'))
-const Gallery = lazy(() => import('./pages/Gallery'))
+const Memes = lazy(() => import('./pages/Memes'))
 const HowTo = lazy(() => import('./pages/HowTo'))
 const StickerPage = lazy(() => import('./pages/StickerPage'))
 const PackPage = lazy(() => import('./pages/PackPage'))
@@ -28,7 +28,8 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="criar" element={<Maker />} />
-            <Route path="galeria" element={<Gallery />} />
+            <Route path="memes" element={<Memes />} />
+            <Route path="galeria" element={<Navigate to="/memes" replace />} />
             <Route path="como-usar" element={<HowTo />} />
             <Route path="f/:id" element={<StickerPage />} />
             <Route path="p/:id" element={<PackPage />} />

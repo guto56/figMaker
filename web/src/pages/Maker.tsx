@@ -3,12 +3,12 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { AudioEditor, actx, fmt, type AudioClip } from '../components/AudioEditor'
 import { MemeSearch, type Picked } from '../components/MemeSearch'
 import { ReceiveWhatsApp } from '../components/ReceiveWhatsApp'
-import { getSticker, publishSticker, sendConfig, toSticker, type RemoteSticker } from '../lib/api'
+import { getSticker, sendConfig, toSticker } from '../lib/api'
 import { SoundIcon, useSound, useUrl } from '../components/StickerTile'
 import { arrange, canvasToWebp, defaultLayout, hitTest, layerImg, loadImage, newLayer, renderStatic, textOverlay, type Arrange, type ImgLayer, type Layout } from '../lib/compose'
 import { LIMITS, getFFmpeg, mediaDuration, toAnimatedWebp, toOpus, toWav } from '../lib/ffmpeg'
 import { SEED } from '../lib/seed'
-import { asBlob, download, getMine, newId, saveSticker, shareSticker, slug, type Sticker } from '../lib/store'
+import { asBlob, download, getMine, newId, shareSticker, slug, type Sticker } from '../lib/store'
 
 type Tab = 'origem' | 'editar' | 'som' | 'baixar'
 type Video = { file: File | Blob; url: string; duration: number; start: number; length: number; fit: 'crop' | 'fit'; speed: number }
@@ -31,10 +31,7 @@ export default function Maker() {
   const [result, setResult] = useState<Result | null>(null)
   const [name, setName] = useState('')
   const [tags, setTags] = useState('')
-  const [saved, setSaved] = useState('')
   const [showMemes, setShowMemes] = useState(false)
-  const [published, setPublished] = useState<RemoteSticker | null>(null)
-  const [publishing, setPublishing] = useState(false)
   const [sendOn, setSendOn] = useState(true)
   useEffect(() => {
     sendConfig().then(setSendOn)
@@ -58,8 +55,6 @@ export default function Maker() {
   // qualquer mudança invalida o resultado gerado
   useEffect(() => {
     setResult(null)
-    setSaved('')
-    setPublished(null)
   }, [layers, layout, video?.start, video?.length, video?.fit, video?.speed, audio])
 
   // fontes podem chegar depois do primeiro desenho
@@ -156,6 +151,26 @@ export default function Maker() {
           setAudio({ wav, name: 'Som da figurinha', duration: b.duration, start: 0, length: Math.min(b.duration, LIMITS.maxSeconds), volume: 1, fade: false })
         }
       }
+    })()
+  }, [params])
+
+  // meme vindo da página Memes (imagem + texto de cima e de baixo)
+  useEffect(() => {
+    if (!params.get('meme')) return
+    let h: { dataUrl: string; top: string; bottom: string; name: string } | null = null
+    try {
+      h = JSON.parse(sessionStorage.getItem('zapfig:meme') || 'null')
+      sessionStorage.removeItem('zapfig:meme')
+    } catch {
+      h = null
+    }
+    if (!h?.dataUrl) return
+    const data = h
+    ;(async () => {
+      const blob = await (await fetch(data.dataUrl)).blob()
+      await addImages([{ blob, label: data.name || 'Meme' }], true)
+      setLayout((l) => ({ ...l, text: { ...l.text, top: data.top, bottom: data.bottom } }))
+      if (data.name) setName(data.name)
     })()
   }, [params])
 
@@ -664,42 +679,6 @@ export default function Maker() {
                         </div>
                         {result.ogg && (
                           <p className="text-sm text-muted">O WhatsApp ainda não abre a figurinha com som a partir de um arquivo baixado. Para receber com som, use o botão verde.</p>
-                        )}
-                        <div className="grid gap-3 border-t border-line pt-4 sm:grid-cols-2">
-                          <label className="grid gap-1"><span className="label">Nome (para achar depois)</span>
-                            <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Gato julgando" maxLength={40} /></label>
-                          <label className="grid gap-1"><span className="label">Palavras para a busca, separadas por vírgula</span>
-                            <input className="field" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="gato, bravo, julgando" /></label>
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <button className="btn-soft" onClick={async () => {
-                            const s = sticker()
-                            if (!s) return
-                            await saveSticker(s)
-                            setSaved(s.id)
-                          }} disabled={!!saved}>{saved ? 'Salva neste aparelho' : 'Salvar em Minhas figurinhas'}</button>
-                          <button className="btn-soft" disabled={publishing || !!published} onClick={async () => {
-                            const s = sticker()
-                            if (!s || !result) return
-                            setPublishing(true)
-                            setErr('')
-                            try {
-                              const r = await publishSticker({ name: s.name, tags: s.tags, kind: s.kind, webp: result.webp, ogg: result.ogg })
-                              setPublished(r)
-                              await saveSticker({ ...s, remoteId: r.id })
-                              setSaved(s.id)
-                            } catch (e) {
-                              setErr((e as Error).message)
-                            } finally {
-                              setPublishing(false)
-                            }
-                          }}>{published ? 'Publicada na galeria' : publishing ? 'Publicando…' : 'Publicar na galeria'}</button>
-                        </div>
-                        {saved && <p className="text-sm text-muted" role="status">Guardada neste aparelho. <Link className="text-ink underline underline-offset-4" to="/galeria?aba=minhas">Ver minhas figurinhas</Link></p>}
-                        {published && (
-                          <p className="text-sm text-muted" role="status">
-                            Publicada. Link para compartilhar: <Link className="break-all text-ink underline underline-offset-4" to={`/f/${published.id}`}>{location.host}/f/{published.id}</Link>
-                          </p>
                         )}
                       </div>
                     </details>

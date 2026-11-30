@@ -152,3 +152,20 @@ export async function createSend(s: { kind: string; webp: Blob; ogg?: Blob | nul
   if (!r.ok) throw new Error(d.error || 'Não deu para preparar o envio.')
   return d as SendTicket
 }
+
+/* memes com IA */
+export type AiMeme = { id: string; title: string; image: string; top: string; bottom: string }
+export async function aiMeme(body: { idea?: string; template?: string }): Promise<AiMeme[]> {
+  const r = await fetch('/api/ai/meme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(d.error || 'A IA não respondeu. Tente de novo.')
+  return d.options as AiMeme[]
+}
+export async function aiImage(prompt: string): Promise<Blob> {
+  const r = await fetch('/api/ai/image', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}))
+    throw new Error(d.error || 'Não consegui gerar a imagem. Tente de novo.')
+  }
+  return r.blob()
+}

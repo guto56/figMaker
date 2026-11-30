@@ -7,7 +7,7 @@ import { sendConfig } from '../lib/api'
 const steps = [
   {
     t: 'Faça ou escolha a figurinha',
-    d: 'Em Criar, use uma foto, um GIF, um vídeo ou um meme da busca. Ou abra qualquer figurinha da Galeria.',
+    d: 'Em Criar, use uma foto, um GIF, um vídeo ou um meme da busca. Ou crie um meme com IA em Memes.',
     img: '/seed/pensa-comigo.webp',
   },
   {
@@ -35,7 +35,7 @@ const faqs: Array<[string, string]> = [
   ['Apareceu "código expirou". O que faço?', 'Cada código vale 30 minutos e serve uma vez. Volte ao site e toque de novo em "Receber no meu WhatsApp".'],
   ['O WhatsApp não abriu quando toquei no botão.', 'Aparece um botão "Abrir o WhatsApp" logo abaixo: toque nele. No computador, ele abre o WhatsApp Web ou o app do WhatsApp.'],
   ['Posso baixar o arquivo em vez de receber?', 'Pode: em "Baixar, salvar ou publicar". A figurinha vem em .webp. Para usar com som, prefira o botão verde, porque o WhatsApp ainda não abre figurinha com som a partir de um arquivo.'],
-  ['Meus vídeos e fotos vão para algum servidor?', 'Não para criar: a conversão roda no seu aparelho. Só vão para o Zapfig a figurinha pronta quando você toca em "Receber no meu WhatsApp" (fica guardada por até 30 minutos) ou em "Publicar na galeria".'],
+  ['Meus vídeos e fotos vão para algum servidor?', 'Não para criar: a conversão roda no seu aparelho. Só vão para o Zapfig a figurinha pronta quando você toca em "Receber no meu WhatsApp" (fica guardada por até 30 minutos).'],
   ['Funciona no iPhone, Android e computador?', 'Sim, no navegador de qualquer um deles, inclusive no Mac. Dá para instalar como app pelo menu do navegador (Adicionar à tela de início).'],
 ]
 
@@ -67,7 +67,7 @@ export default function HowTo() {
 
       <div className="mt-8 flex flex-wrap gap-3">
         <Link to="/criar" className="btn-main h-12 px-6 text-base">Criar figurinha</Link>
-        <Link to="/galeria" className="btn-soft h-12 px-6 text-base">Escolher na galeria</Link>
+        <Link to="/memes" className="btn-soft h-12 px-6 text-base">Fazer um meme com IA</Link>
       </div>
 
       <div className="mt-16">

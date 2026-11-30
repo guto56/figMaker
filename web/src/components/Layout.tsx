@@ -3,8 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 
 const links = [
   { to: '/robo', label: 'Robô no WhatsApp' },
-  { to: '/galeria', label: 'Galeria' },
-  { to: '/pacote/novo', label: 'Montar pacote' },
+  { to: '/memes', label: 'Memes com IA' },
   { to: '/como-usar', label: 'Como usar' },
 ]
 
@@ -69,7 +68,7 @@ export function Layout() {
           </div>
           <nav className="flex flex-wrap gap-x-2" aria-label="Rodapé">
             <Link to="/criar" className="btn-ghost">Criar</Link>
-            <Link to="/galeria" className="btn-ghost">Galeria</Link>
+            <Link to="/memes" className="btn-ghost">Memes com IA</Link>
             <Link to="/como-usar" className="btn-ghost">Como usar</Link>
             <Link to="/robo" className="btn-ghost">Robô no WhatsApp</Link>
           </nav>

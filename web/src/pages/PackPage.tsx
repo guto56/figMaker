@@ -23,7 +23,7 @@ export default function PackPage() {
   if (err)
     return (
       <div className="wrap py-10">
-        <div className="panel p-8"><h1 className="text-3xl">{err}</h1><Link to="/galeria?aba=pacotes" className="btn-main mt-6">Ver pacotes</Link></div>
+        <div className="panel p-8"><h1 className="text-3xl">{err}</h1><Link to="/memes" className="btn-main mt-6">Ver pacotes</Link></div>
       </div>
     )
   if (!p) return <div className="wrap py-10 text-muted">Carregando…</div>
@@ -31,7 +31,7 @@ export default function PackPage() {
 
   return (
     <div className="wrap py-10">
-      <Link to="/galeria?aba=pacotes" className="btn-ghost -ml-3 text-muted">Voltar para os pacotes</Link>
+      <Link to="/" className="btn-ghost -ml-3 text-muted">Voltar para o início</Link>
       <div className="mt-4 grid gap-8 lg:grid-cols-[1fr_360px] lg:items-start">
         <div>
           <div className="flex items-center gap-4">

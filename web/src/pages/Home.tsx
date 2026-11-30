@@ -116,13 +116,17 @@ export default function Home() {
         <BotCta />
       </div>
 
-      <section className="wrap py-20" aria-labelledby="galeria">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 id="galeria" className="text-[clamp(2rem,4vw,3.25rem)] leading-[1.02]">Figurinhas da galeria</h2>
-          <Link to="/galeria" className="btn-soft">Ver a galeria</Link>
-        </div>
-        <div className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6">
-          {SEED.slice(0, 6).map((s) => <StickerTile key={s.id} sticker={s} onOpen={setOpen} />)}
+      <section className="wrap py-20" aria-labelledby="memes">
+        <div className="panel grid gap-6 p-6 sm:grid-cols-[1.2fr_1fr] sm:items-center sm:p-10">
+          <div>
+            <p className="mono text-accent">Novo</p>
+            <h2 id="memes" className="mt-2 text-[clamp(2rem,4vw,3.25rem)] leading-[1.02]">Memes com IA</h2>
+            <p className="mt-3 max-w-md text-muted">Conte a situação e a IA escolhe o meme e escreve o texto. Ou pegue um meme famoso, ou peça uma imagem nova. Vira figurinha com som em segundos.</p>
+            <Link to="/memes" className="btn-main mt-6">Fazer um meme</Link>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            {SEED.slice(0, 6).map((s) => <StickerTile key={s.id} sticker={s} onOpen={setOpen} />)}
+          </div>
         </div>
       </section>
       <StickerDialog sticker={open} onClose={() => setOpen(null)} />

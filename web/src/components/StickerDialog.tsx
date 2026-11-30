@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { countDownload, deleteRemote, editTokens, reportSticker } from '../lib/api'
 import { asBlob, deleteSticker, download, shareSticker, slug, type Sticker } from '../lib/store'
 import { SoundIcon, useSound, useUrl } from './StickerTile'
@@ -48,7 +48,7 @@ export function StickerDetail({ sticker, onClose, onDeleted, page }: DetailProps
         {sticker.tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {sticker.tags.map((t) => (
-              <Link key={t} to={`/galeria?q=${encodeURIComponent(t)}`} className="rounded-full bg-surface px-2.5 py-1 text-sm text-muted hover:text-ink">{t}</Link>
+              <span key={t} className="rounded-full bg-surface px-2.5 py-1 text-sm text-muted">{t}</span>
             ))}
           </div>
         )}
