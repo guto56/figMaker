@@ -7,7 +7,7 @@ import { DAILY_LIMIT, consume, remaining } from './limits.mjs'
 import { cutoutAvailable, removeBackground } from './cutout.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
-import { setOptOut, track } from './users.mjs'
+import { track } from './users.mjs'
 
 const SITE = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
 const SESSION_MS = 10 * 60 * 1000
@@ -122,14 +122,14 @@ async function download(sock, m) {
 let queue = Promise.resolve()
 let waiting = 0
 
-export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null, memeAi = null }) {
+export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null, memeAi = null, agent = null }) {
   // IA para quando a pessoa foge do roteiro: no máximo 15 respostas por pessoa por hora
   const aiUse = new Map()
   async function askAi(user, stage, text) {
     if (!ai || !text) return null
     const now = Date.now()
     const list = (aiUse.get(user) || []).filter((t) => now - t < 3600_000)
-    if (list.length >= 15) return null
+    if (list.length >= 30) return null
     list.push(now)
     aiUse.set(user, list)
     const reply = await ai(stage, text).catch(() => null)
@@ -193,6 +193,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.soundKind = kind
     log.log?.(`prévia de som (${kind}, ${ogg.length} bytes)`)
     await sock.sendMessage(s.jid, { audio: await uniqueOgg(ogg).catch(() => ogg), mimetype: 'audio/ogg; codecs=opus', ptt: true })
+    if (s.pending?.generate) {
+      delete s.pending.generate
+      return generate(sock, s)
+    }
     s.stage = 'sound-confirm'
     const q = kind === 'mine' ? '👆 Ouça a prévia acima\nUsar esse som?' : `👆 Ouça a prévia acima\nUsar "${title.slice(0, 60)}"?`
     await ask(sock, s, q, [OPT.ok, kind === 'mine' ? OPT.otherAudio : OPT.otherSound, OPT.noSound, OPT.back], '')
@@ -302,6 +306,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
   async function askText(sock, s, prefix = '') {
+    if (s.pending?.text) {
+      applyText(s, s.pending.text)
+      delete s.pending.text
+      return askSound(sock, s)
+    }
     s.stage = 'text-choice'
     s.text = null
     const opts = [OPT.noText, OPT.textBottom, OPT.textTop, OPT.textBoth]
@@ -319,6 +328,21 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
   async function askSound(sock, s) {
+    const p = s.pending || {}
+    if (p.noSound) {
+      delete p.noSound
+      s.audio = null
+      return generate(sock, s)
+    }
+    if (p.videoSound) {
+      delete p.videoSound
+      if (await videoSound(s)) return previewAndConfirm(sock, s, s.videoAudio, 'som do vídeo', 'mine')
+    }
+    if (p.sound) {
+      const q = p.sound
+      delete p.sound
+      return soundResults(sock, s, q)
+    }
     if (s.audio) return previewAndConfirm(sock, s, s.audio, 'som do vídeo', 'mine')
     s.stage = 'sound-choice'
     const opts = [OPT.noSound, OPT.myAudio, OPT.memeSound, OPT.back]
@@ -330,6 +354,111 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.stage = 'meme-pick'
     s.audio = null
     await ask(sock, s, 'Escolha um som (você ouve antes)', [...MEME_SOUNDS.map(([l]) => l), OPT.searchSound, OPT.noSound, OPT.back], '')
+  }
+
+  async function soundResults(sock, s, q) {
+    const items = (await searchSounds(q).catch(() => [])).slice(0, 8)
+    if (!items.length) {
+      s.stage = 'search-input'
+      return say(sock, s.jid, `🔎 Não achei nenhum som com esse nome. Tente outra palavra.${BACK_HINT}`)
+    }
+    s.candidates = {}
+    const labels = items.map((it, i) => {
+      const label = `${i + 1}. ${it.title}`.slice(0, 80)
+      s.candidates[label] = it
+      return label
+    })
+    s.stage = 'search-pick'
+    return ask(sock, s, `Resultados para "${q.slice(0, 30)}"`, [...labels, OPT.searchAgain, OPT.noSound, OPT.back])
+  }
+
+  /* ---------- conversa com IA: o que a pessoa escreve vira ações ---------- */
+  const describe = (s) => {
+    if (!s || s.stage === 'after') return 'sem conversa (ainda não mandou imagem)'
+    const media = s.media ? (s.media.type === 'video' ? `vídeo${s.videoAudio ? ' com som' : ''}` : s.media.type) : 'nenhuma'
+    return `etapa: ${(s.question || s.stage).replace(/\n/g, ' ')}; imagem: ${media}; texto: ${s.text ? s.text.replace(/\n/g, ' / ') : 'nenhum'}; som: ${s.audio ? 'escolhido' : 'nenhum'}`
+  }
+  const busy = (s) => s && ['generating', 'cutting', 'downloading'].includes(s.stage)
+
+  /** Aplica um texto pedido na conversa. */
+  function applyText(s, t) {
+    const top = (t.top || '').trim()
+    const bottom = (t.bottom || '').trim()
+    s.text = top && bottom ? `${top}\n${bottom}` : top || bottom || null
+    s.textPosition = top && bottom ? 'both' : top ? 'top' : 'bottom'
+  }
+
+  /** Executa as ações da IA; o que ainda não dá para fazer fica guardado (pending) para a etapa certa. */
+  async function runAgent(sock, m, user, jid, text) {
+    let s = sessions.get(user)
+    if (s && s.stage === 'after') {
+      end(s)
+      s = null
+    }
+    if (busy(s)) return say(sock, jid, '⏳ Espera eu terminar a figurinha anterior.')
+    const res = agent ? await agent(describe(s), text).catch(() => null) : null
+    if (!res) {
+      const r = await askAi(user, describe(s), text)
+      return say(sock, jid, r || (s ? '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).' : WELCOME))
+    }
+    const actions = res.actions || []
+    const real = actions.filter((a) => a.type !== 'answer' && !(a.type === 'cancel' && !s))
+    if (res.reply) await say(sock, jid, res.reply)
+    if (!real.length) return
+    // começa algo novo (meme ou desenho): sessão nova com o resto como pendência
+    const first = real.findIndex((a) => a.type === 'meme' || a.type === 'draw')
+    if (first >= 0) {
+      if (remaining(user) <= 0) return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
+      if (s) end(s)
+      s = { user, jid, stage: 'starting', pending: {} }
+      sessions.set(user, s)
+      touch(s)
+      for (const a of real.slice(first + 1)) addPending(s, a)
+      const a = real[first]
+      return a.type === 'meme' ? memeFromIdea(sock, s, a.idea || text) : drawFromIdea(sock, s, a.prompt || text)
+    }
+    if (!s) return
+    touch(s)
+    s.pending ||= {}
+    for (const a of real) addPending(s, a)
+    if (real.some((a) => a.type === 'cancel')) {
+      end(s)
+      return say(sock, jid, '✔️ Cancelado. Mande uma foto ou vídeo quando quiser.')
+    }
+    return resume(sock, s)
+  }
+
+  function addPending(s, a) {
+    s.pending ||= {}
+    if (a.type === 'text') s.pending.text = a
+    if (a.type === 'sound') s.pending.sound = a.query
+    if (a.type === 'video_sound') s.pending.videoSound = true
+    if (a.type === 'no_sound') s.pending.noSound = true
+    if (a.type === 'generate') s.pending.generate = true
+  }
+
+  /** Continua de onde a pessoa está, usando o que ficou pendente. */
+  async function resume(sock, s) {
+    const p = s.pending || {}
+    if (['bg-choice', 'cut-confirm', 'meme-ai-pick', 'draw-confirm', 'meme-idea', 'draw-idea', 'media-switch'].includes(s.stage)) {
+      // ainda não chegou na parte do texto ou do som: só guarda e lembra a etapa
+      if (p.text || p.sound || p.videoSound || p.noSound) return say(sock, s.jid, '👍 Anotado! Primeiro, toque em uma opção da enquete acima 👆')
+      return
+    }
+    if (p.text && ['text-choice', 'text-input'].includes(s.stage)) return askText(sock, s)
+    if (p.text) {
+      applyText(s, p.text)
+      delete p.text
+    }
+    if (p.sound || p.videoSound || p.noSound) {
+      s.audio = null
+      return askSound(sock, s)
+    }
+    if (p.generate && s.media) {
+      delete p.generate
+      return generate(sock, s)
+    }
+    if (s.stage === 'sound-choice' || s.stage === 'sound-confirm') return say(sock, s.jid, '👆 Texto atualizado. Agora toque em uma opção da enquete acima.')
   }
 
   /** Meme por IA: a pessoa conta a situação, a IA escolhe 3 memes famosos com texto. */
@@ -377,6 +506,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const draw = /^(desenh|gera(r)? (uma )?imagem|cria(r)? (uma )?imagem)/.test(t)
     if (!meme && !draw) return false
     if (!memeAi) return false
+    // pedido com som ou texto junto ("meme do gato com som do faustão"): a IA separa as partes
+    if (agent && /\b(som|audio|texto|escrito|escrevendo|frase|legenda)\b/.test(t)) return false
     if (remaining(user) <= 0) {
       await say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`, m)
       return true
@@ -407,14 +538,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // escreveu em vez de tocar na enquete (pergunta, dúvida): a IA ajuda e lembra a etapa
     const typed = !vote && textOf(m).trim()
     const aiStage = () => `${(s.question || '').replace(/\n/g, ' ')} (enquete com: ${(s.options || []).join(' | ')})`
-    if (typed && !a && POLL_STAGES.includes(s.stage)) {
-      const r = await askAi(s.user, aiStage(), typed)
-      return say(sock, jid, r || '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).')
-    }
-    if (typed && s.stage === 'audio-input' && !isBack(m) && !/v[ií]deo/i.test(typed)) {
-      const r = await askAi(s.user, 'esperando a pessoa gravar ou enviar um áudio (ou vídeo) para o som da figurinha', typed)
-      return say(sock, jid, r || AUDIO_ASK)
-    }
+    if (typed && !a && POLL_STAGES.includes(s.stage)) return runAgent(sock, m, s.user, jid, typed)
+    if (typed && s.stage === 'audio-input' && !isBack(m) && !/v[ií]deo/i.test(typed)) return runAgent(sock, m, s.user, jid, typed)
 
     switch (s.stage) {
       case 'after': {
@@ -464,6 +589,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         s.origMedia = s.media
         s.text = opt.top && opt.bottom ? `${opt.top}\n${opt.bottom}` : opt.top || opt.bottom || null
         s.textPosition = opt.top && opt.bottom ? 'both' : opt.top ? 'top' : 'bottom'
+        if (s.pending?.text) {
+          applyText(s, s.pending.text)
+          delete s.pending.text
+        }
         // prévia do meme com o texto, antes de escolher o som
         try {
           const st = await makeSticker({ data, kind: 'image', ext: 'jpg', text: s.text, textPosition: s.textPosition })
@@ -667,16 +796,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (isBack(m)) return askMeme(sock, s)
         const q = textOf(m).trim()
         if (!q) return
-        const items = (await searchSounds(q).catch(() => [])).slice(0, 8)
-        if (!items.length) return say(sock, jid, `🔎 Não achei nenhum som com esse nome. Tente outra palavra.${BACK_HINT}`)
-        s.candidates = {}
-        const labels = items.map((it, i) => {
-          const label = `${i + 1}. ${it.title}`.slice(0, 80)
-          s.candidates[label] = it
-          return label
-        })
-        s.stage = 'search-pick'
-        return ask(sock, s, `Resultados para "${q.slice(0, 30)}"`, [...labels, OPT.searchAgain, OPT.noSound, OPT.back])
+        return soundResults(sock, s, q)
       }
     }
   }
@@ -691,6 +811,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
 
+  const WELCOME = `Oi! Eu sou o robô do Zapfig 🤖\n\nMe mande uma *foto, vídeo ou GIF* que eu transformo em figurinha, com texto e som se você quiser. São ${DAILY_LIMIT} por dia.\n\nNo site dá para criar à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
   const greeted = new Set() // já recebeu a boas-vindas (desde que o robô ligou)
   const REPLY_GAP_MS = 8 * 1000
@@ -710,9 +831,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const first = !greeted.has(user)
     greeted.add(user)
     // pergunta ou conversa fora do roteiro: a IA responde (com as regras do Zapfig)
-    if (!first && !greet && raw && (raw.includes('?') || t.split(/\s+/).length >= 3) && !has(t, ['obrigad', 'valeu', 'vlw'])) {
-      const r = await askAi(user, 'sem conversa (a pessoa ainda não mandou foto/vídeo)', raw)
-      if (r) return say(sock, jid, r, m)
+    // primeira mensagem do tipo "Oi! Quero fazer uma figurinha" (do botão do site) recebe as boas-vindas
+    const firstHello = first && !/\b(meme|desenh|imagem|som|audio)/.test(t)
+    if (!firstHello && !greet && raw && (raw.includes('?') || t.split(/\s+/).length >= 3) && !has(t, ['obrigad', 'valeu', 'vlw'])) {
+      return runAgent(sock, m, user, jid, raw)
     }
     const wantsToMake = has(t, ['fazer', 'faz', 'criar', 'cria', 'montar', 'monta', 'gerar', 'transforma', 'como', 'ajuda', 'menu', 'comeca'])
     if (wantsToMake) {
@@ -731,7 +853,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       text = 'Tamo junto! 😄 Quando quiser outra, é só mandar uma foto, vídeo ou GIF.'
     }
     if (!text) {
-      text = `Oi! Eu sou o robô do Zapfig 🤖\n\nMe mande uma *foto, vídeo ou GIF* que eu transformo em figurinha, com texto e som se você quiser. São ${DAILY_LIMIT} por dia.\n\nNo site dá para criar à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
+      text = WELCOME
     }
     await say(sock, jid, text, m)
   }
@@ -741,12 +863,6 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const jid = m.key.remoteJid
     const user = userKey(m)
     track(user)
-    // "sair": não recebe mais avisos de novidades (as figurinhas continuam funcionando)
-    if (['sair', 'parar avisos', 'nao quero avisos'].includes(norm(textOf(m))) && !sessions.get(user)) {
-      setOptOut(user, true)
-      await say(sock, jid, '✔️ Pronto, você não vai mais receber avisos de novidades. As figurinhas continuam funcionando normalmente.')
-      return true
-    }
     const vote = readVote(sock, m)
     // a conversa é achada pela pessoa ou pela própria enquete (o WhatsApp às vezes manda o voto
     // com outro identificador da pessoa, @lid em vez do número)

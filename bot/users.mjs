@@ -1,5 +1,4 @@
-// Quem usa o robô: registro simples (primeira e última vez, figurinhas feitas, se pediu para não
-// receber avisos) e a lista de contatos tirada das sessões de criptografia do WhatsApp.
+// Quem usa o robô: registro simples (primeira e última vez, figurinhas feitas) e a lista de contatos tirada das sessões de criptografia do WhatsApp.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -30,14 +29,6 @@ export function track(jid, kind = 'msg') {
   save()
 }
 
-export function setOptOut(jid, value = true) {
-  const id = numberOf(jid)
-  if (!id) return
-  ;(users[id] ||= { first: Date.now(), last: Date.now(), made: 0, codes: 0 }).optout = value
-  save()
-}
-export const isOptOut = (jid) => !!users[numberOf(jid)]?.optout
-
 /** Lista de contatos: registro + sessões guardadas pelo Baileys (com o número real quando o WhatsApp usa @lid). */
 export function contacts(authDir, self = '') {
   const lidToPn = {}
@@ -66,6 +57,6 @@ export function contacts(authDir, self = '') {
     out.set(pn, { ...prev, ...extra, made: Math.max(prev.made, extra.made || 0), codes: Math.max(prev.codes, extra.codes || 0) })
   }
   for (const id of sessions) add(id)
-  for (const [id, u] of Object.entries(users)) add(id, { first: u.first, last: u.last, made: u.made, codes: u.codes, optout: !!u.optout })
+  for (const [id, u] of Object.entries(users)) add(id, { first: u.first, last: u.last, made: u.made, codes: u.codes })
   return [...out.values()].sort((a, b) => (b.last || 0) - (a.last || 0))
 }
