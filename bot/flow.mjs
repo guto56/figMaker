@@ -305,8 +305,13 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   async function askBg(sock, s) {
     s.media = s.origMedia
     s.stage = 'bg-choice'
+    // já disse o que quer ("tira o fundo"): segue sem mostrar a enquete
+    if (s.pending?.bg) {
+      s.options = [OPT.keepBg, OPT.cutBg]
+      s.question = stepTitle(s, 'bg', 'Fundo da foto')
+      return resume(sock, s)
+    }
     await ask(sock, s, stepTitle(s, 'bg', 'Fundo da foto'), [OPT.keepBg, OPT.cutBg])
-    if (s.pending?.bg) return resume(sock, s)
   }
 
   async function askText(sock, s, prefix = '') {
