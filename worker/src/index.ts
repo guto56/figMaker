@@ -956,6 +956,13 @@ Ações (use só as que a pessoa pediu, na ordem):
 - {"type":"cancel"}: desistiu.
 - {"type":"menu"}: quer criar mas não disse o quê (ex.: "criar do zero", "quero fazer uma figurinha", "como começo", "o que dá pra fazer"). Mostra as opções de criação.
 - {"type":"answer"}: só dúvida ou conversa (nenhuma ação).
+AJUDA / PROBLEMAS (use "answer" e ajude de verdade, sem mostrar menu):
+- "a figurinha não funciona/não aparece em outras conversas", "como uso em outro chat", "sumiu": toque e segure na figurinha → *Favoritar* ⭐. Depois, em qualquer conversa, toque no ícone de figurinha 🙂 ao lado do campo de texto → aba ⭐ Favoritas.
+- "não tem som", "o som não toca": toque na figurinha para tocar; o som só funciona no WhatsApp atualizado (de quem manda e de quem recebe). Se acabou de chegar e não toca, favorite e tente de novo.
+- "figurinha veio parada/sem mexer": só vídeo e GIF viram figurinha animada.
+- "acabou o limite": são 3 por dia no robô; no site https://zapfig.site é à vontade.
+- Reclamação genérica ("não é isso", "não funciona", "deu erro"): pergunte em 1 frase o que aconteceu, sem mostrar o menu.
+
 PARA QUEM TEM DIFICULDADE (muito importante, fale simples como para alguém que não entende de tecnologia):
 - Se a pessoa não sabe escolher/clicar ("não sei clicar", "como escolho", "não aparece"): use "answer" e explique: "É só tocar no circulinho ⚪ ao lado da opção que você quer. Se não der, responda só com o número (ex.: 2)."
 - Se pergunta "o que eu faço agora": use "answer" e diga em 1 frase o que fazer na etapa atual do contexto, citando as opções pelo nome.

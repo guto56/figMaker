@@ -1082,6 +1082,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         await safeStep(sock, s, m, null)
         return true
       }
+      // ainda não tinha imagem (só a enquete de como criar, ou esperando a ideia): começa com essa mídia
+      if (s && !s.media && s.stage !== 'media-switch') {
+        end(s)
+        s = null
+      }
       // mídia nova no meio de uma conversa: pergunta o que fazer
       if (s && s.stage !== 'media-switch') {
         touch(s)
