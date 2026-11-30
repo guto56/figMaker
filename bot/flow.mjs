@@ -376,8 +376,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
   /* ---------- conversa com IA: o que a pessoa escreve vira ações ---------- */
-  const describe = (s) => {
-    if (!s || s.stage === 'after') return 'sem conversa (ainda não mandou imagem)'
+  const describe = (s, user = s?.user) => {
+    if (!s || s.stage === 'after') return `sem conversa (ainda não mandou imagem); figurinhas que ainda pode fazer hoje: ${remaining(user) === Infinity ? 'sem limite' : remaining(user)}`
     const media = s.media ? (s.media.type === 'video' ? `vídeo${s.videoAudio ? ' com som' : ''}` : s.media.type) : 'nenhuma'
     return `etapa: ${(s.question || s.stage).replace(/\n/g, ' ')}; imagem: ${media}; texto: ${s.text ? s.text.replace(/\n/g, ' / ') : 'nenhum'}; som: ${s.audio ? 'escolhido' : 'nenhum'}`
   }
@@ -399,9 +399,9 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s = null
     }
     if (busy(s)) return say(sock, jid, '⏳ Espera eu terminar a figurinha anterior.')
-    const res = agent ? await agent(describe(s), text).catch(() => null) : null
+    const res = agent ? await agent(describe(s, user), text).catch(() => null) : null
     if (!res) {
-      const r = await askAi(user, describe(s), text)
+      const r = await askAi(user, describe(s, user), text)
       return say(sock, jid, r || (s ? '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).' : WELCOME))
     }
     const actions = res.actions || []
@@ -848,29 +848,28 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
   const WELCOME = `Oi! Eu sou o robô do Zapfig 🤖\n\nMe mande uma *foto, vídeo ou GIF* que eu transformo em figurinha, com texto e som se você quiser. São ${DAILY_LIMIT} por dia.\n\nNo site dá para criar à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
-  const greeted = new Set() // já recebeu a boas-vindas (desde que o robô ligou)
   const REPLY_GAP_MS = 8 * 1000
   const has = (t, words) => t.split(/\s+/).some((w) => words.some((x) => w.startsWith(x)))
 
   /** Responde mensagens fora de uma conversa: comandos simples ou o menu. */
   async function reply(sock, m, user, jid, c) {
-    const now = Date.now()
-    if (now - (lastReplyAt.get(user) || 0) < REPLY_GAP_MS) return // várias mensagens seguidas: uma resposta só
-    lastReplyAt.set(user, now)
     const t = norm(textOf(m))
     const left = remaining(user)
     const quota = left === Infinity ? 'Você não tem limite.' : `Hoje você ainda pode fazer *${left} de ${DAILY_LIMIT}* aqui.`
     let text
     const raw = textOf(m).trim()
     const greet = !t || /^(oi+|ola|ol[aá]|eae|e ai|opa|bom dia|boa tarde|boa noite|menu|inicio|start|comecar)( .{0,12})?$/.test(t)
-    const first = !greeted.has(user)
-    greeted.add(user)
-    // pergunta ou conversa fora do roteiro: a IA responde (com as regras do Zapfig)
-    // primeira mensagem do tipo "Oi! Quero fazer uma figurinha" (do botão do site) recebe as boas-vindas
-    const firstHello = first && !/\b(meme|desenh|imagem|som|audio)/.test(t)
-    if (!firstHello && !greet && raw && (raw.includes('?') || t.split(/\s+/).length >= 3) && !has(t, ['obrigad', 'valeu', 'vlw'])) {
+    // a mensagem do botão do site ("Oi! Quero fazer uma figurinha") recebe as boas-vindas
+    const siteHello = /^oi\b.{0,20}(fazer|criar).{0,10}figurinha$/.test(t)
+    const words = t.split(/\s+/).filter(Boolean).length
+    // pedido ou pergunta (2+ palavras ou "?"): a IA entende e age; nunca fica sem resposta
+    if (!greet && !siteHello && raw && (raw.includes('?') || words >= 2) && !has(t, ['obrigad', 'valeu', 'vlw'])) {
       return runAgent(sock, m, user, jid, raw)
     }
+    // boas-vindas e atalhos: várias mensagens seguidas recebem uma resposta só
+    const now = Date.now()
+    if (now - (lastReplyAt.get(user) || 0) < REPLY_GAP_MS) return
+    lastReplyAt.set(user, now)
     const wantsToMake = has(t, ['fazer', 'faz', 'criar', 'cria', 'montar', 'monta', 'gerar', 'transforma', 'como', 'ajuda', 'menu', 'comeca'])
     if (wantsToMake) {
       text = null // cai no menu de boas-vindas
