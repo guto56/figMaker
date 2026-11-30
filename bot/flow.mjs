@@ -983,7 +983,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
 
-  const WELCOME = `Oi! Eu sou o robô do Zapfig 🤖\nEu transformo o que você quiser em figurinha:\n\n📷 Mande uma *foto, vídeo ou GIF*\n😂 Ou escreva *meme* + o que quer\n     _ex.: meme do chaves_\n🎨 Ou escreva *desenhe* + a ideia\n     _ex.: desenhe um gato de óculos_\n\nDá pra colocar texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
+  const WELCOME = `Oi! Eu sou o robô do Zapfig 🤖\n\n📷 Mande uma *foto, vídeo ou GIF*\n😂 Ou escreva *meme* + o que quer\n     _ex.: meme do chaves_\n🎨 Ou escreva *desenhe* + a ideia\n     _ex.: desenhe um gato de óculos_\n\nDá pra colocar texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
   const REPLY_GAP_MS = 8 * 1000
   const has = (t, words) => t.split(/\s+/).some((w) => words.some((x) => w.startsWith(x)))
