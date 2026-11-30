@@ -32,6 +32,9 @@ export interface Env {
   AI_MODEL?: string
   AI_DAILY_LIMIT?: string
   AI_IMAGE_DAILY?: string
+  SEARCH_DAILY?: string
+  GOOGLE_KEY?: string
+  GOOGLE_CX?: string
   AI_MEME_DAILY?: string
   WA_NUMBER: string
 }
@@ -68,7 +71,7 @@ const json = (d: unknown, status = 200, extra: Record<string, string> = {}) =>
 const err = (msg: string, status = 400) => json({ error: msg }, status)
 const cacheHdr = (s: number) => ({ 'cache-control': `public, max-age=${s}` })
 
-function hostAllowed(h: string) {
+function hostAllowedList(h: string) {
   return PROXY_HOSTS.some((d) => h === d || h.endsWith(`.${d}`))
 }
 
@@ -230,13 +233,27 @@ async function freesound(env: Env, url: URL) {
 }
 
 /* ---------------- proxy de mídia ---------------- */
-async function proxy(url: URL) {
+/** Assinatura dos links de imagens achadas na busca do Google (só esses podem vir de qualquer site). */
+async function signUrl(env: Env, u: string) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(`img:${env.IP_SALT}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(u))
+  return Array.from(new Uint8Array(sig).slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+const signedProxy = async (env: Env, u: string) => `/api/proxy?u=${encodeURIComponent(u)}&s=${await signUrl(env, u)}`
+/** Site público de verdade: sem IP, sem localhost, sem nomes internos. */
+const publicHost = (h: string) => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(h) && !/^(\d+\.){3}\d+$/.test(h) && !/(^|\.)(localhost|local|internal|lan|home|corp)$/i.test(h)
+
+async function proxy(url: URL, env: Env) {
   let t: URL
   try {
     t = new URL(url.searchParams.get('u') ?? '')
   } catch {
     return err('url inválida')
   }
+  // link assinado (resultado da busca de imagens): qualquer site público, só imagem
+  const sig = url.searchParams.get('s')
+  const signed = !!sig && (await sameHash(sig, await signUrl(env, t.toString())))
+  const hostAllowed = (h: string) => (signed ? publicHost(h) : hostAllowedList(h))
   if (t.protocol !== 'https:' || t.username || t.password || t.port || !hostAllowed(t.hostname)) return err('host não permitido', 403)
   // segue no máximo 3 redirecionamentos, todos dentro da lista de hosts permitidos
   let r: Response | null = null
@@ -252,7 +269,9 @@ async function proxy(url: URL) {
   if (!r || !r.ok) return err('upstream', 502)
   const type = (r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
   if (!/^(image\/(jpeg|png|gif|webp)|video\/(mp4|webm)|audio\/(mpeg|mp3|ogg|wav|x-wav|webm|aac|mp4))$/.test(type)) return err('tipo não permitido', 415)
+  if (signed && !type.startsWith('image/')) return err('tipo não permitido', 415)
   const len = Number(r.headers.get('content-length') ?? 0)
+  if (signed && len > 12 * 1024 * 1024) return err('arquivo grande demais', 413)
   if (len > 40 * 1024 * 1024) return err('arquivo grande demais', 413)
   return new Response(r.body, {
     headers: { 'content-type': type, 'cache-control': 'public, max-age=604800', 'content-disposition': 'inline' },
@@ -674,18 +693,18 @@ async function memeTemplates(): Promise<MemeTpl[]> {
 }
 
 /** Quem chama: o robô (token) ou o site (limite por rede). Devolve mensagem de erro ou null. */
-async function aiGate(req: Request, env: Env, kind: 'meme' | 'image'): Promise<Response | null> {
+async function aiGate(req: Request, env: Env, kind: 'meme' | 'image' | 'search'): Promise<Response | null> {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   const isBot = !!auth && !!env.BOT_TOKEN && (await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))
   if (auth && !isBot) return err('Não autorizado.', 401)
   if (!isBot) {
-    const [n, win] = kind === 'image' ? [4, 600_000] : [12, 600_000]
+    const [n, win] = kind === 'image' ? [4, 600_000] : kind === 'search' ? [10, 600_000] : [12, 600_000]
     if (await limited(env, `ai${kind}:${ip(req)}`, n, win)) return err('Muitos pedidos seguidos. Espere alguns minutos.', 429)
   }
   const day = new Date().toISOString().slice(0, 10)
   const key = `ai${kind}:${day}`
   const used = (await stGet<number>(env, key)) ?? 0
-  const cap = kind === 'image' ? Number(env.AI_IMAGE_DAILY || 300) : Number(env.AI_MEME_DAILY || 3000)
+  const cap = kind === 'image' ? Number(env.AI_IMAGE_DAILY || 300) : kind === 'search' ? Number(env.SEARCH_DAILY || 95) : Number(env.AI_MEME_DAILY || 3000)
   if (used >= cap) return err('A IA atingiu o limite de hoje. Tente amanhã.', 429)
   await stPut(env, key, used + 1, 3 * 86400)
   return null
@@ -775,6 +794,49 @@ Formato: {"especifico":false,"busca":"","opcoes":[{"n":1,"cima":"...","baixo":".
   } catch {
     return err('A IA não conseguiu agora. Tente de novo.', 502)
   }
+}
+
+/** Busca de imagens no Google (Programmable Search, 100 grátis por dia). */
+let lastGoogleError = ''
+type Found2 = { title: string; image: string; thumb: string; source: string }
+async function googleImages(env: Env, q: string, n = 8): Promise<Found2[]> {
+  if (!env.GOOGLE_KEY || !env.GOOGLE_CX) return []
+  const qs = new URLSearchParams({ key: env.GOOGLE_KEY, cx: env.GOOGLE_CX, q, searchType: 'image', num: String(Math.min(10, n)), safe: 'active', gl: 'br', hl: 'pt-BR' })
+  const r = await fetch(`https://customsearch.googleapis.com/customsearch/v1?${qs}`, { cf: { cacheTtlByStatus: { '200-299': 86400, '300-599': 0 }, cacheEverything: true } })
+  if (!r.ok) {
+    lastGoogleError = `${r.status} ${(await r.text()).slice(0, 300)}`
+    console.error('google', lastGoogleError)
+    return []
+  }
+  const d: any = await r.json()
+  const out: Found2[] = []
+  for (const it of d.items ?? []) {
+    try {
+      const link = new URL(String(it.link))
+      const thumb = new URL(String(it.image?.thumbnailLink ?? it.link))
+      if (link.protocol !== 'https:' || !publicHost(link.hostname)) continue
+      out.push({
+        title: String(it.title ?? '').slice(0, 80),
+        image: await signedProxy(env, link.toString()),
+        thumb: await signedProxy(env, thumb.toString()),
+        source: link.hostname.replace(/^www\./, ''),
+      })
+    } catch {
+      /* link inválido */
+    }
+  }
+  return out
+}
+
+async function imageSearch(req: Request, env: Env) {
+  const body = (await req.json().catch(() => ({}))) as { q?: string }
+  const q = String(body.q ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!q) return err('Escreva o que buscar.')
+  const gate = await aiGate(req, env, 'search')
+  if (gate) return gate
+  const items = await googleImages(env, q, 10)
+  if (!items.length && lastGoogleError && (req.headers.get('authorization') ?? '').length > 10) return json({ error: 'google', detail: lastGoogleError }, 502)
+  return items.length ? json({ items }) : err('Não achei imagens para isso. Tente outras palavras.', 404)
 }
 
 async function aiImage(req: Request, env: Env) {
@@ -1013,7 +1075,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/media/klipy') return await klipy(env, url)
   if (p === '/api/sounds/myinstants') return await myinstants(url)
   if (p === '/api/sounds/freesound') return await freesound(env, url)
-  if (p === '/api/proxy' || p === '/api/img') return await proxy(url)
+  if (p === '/api/proxy' || p === '/api/img') return await proxy(url, env)
   if (p.startsWith('/api/f/')) return await file(env, p.slice(7))
   if (p === '/api/bot/heartbeat' && method === 'POST') return await heartbeat(req, env)
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
@@ -1023,6 +1085,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/agent' && method === 'POST') return await botAgent(req, env)
   if (p === '/api/ai/meme' && method === 'POST') return await aiMeme(req, env)
   if (p === '/api/ai/image' && method === 'POST') return await aiImage(req, env)
+  if (p === '/api/ai/search' && method === 'POST') return await imageSearch(req, env)
   if (p === '/api/send/config') return json({ enabled: !!(waNumber(env) && env.BOT_TOKEN), number: waNumber(env) || null }, 200, { 'cache-control': 'public, max-age=60' })
   if (p === '/api/send' && method === 'POST') return await createSend(req, env)
   const b = p.match(/^\/api\/bot\/send\/([^/]+)(?:\/(webp|ogg|done))?$/)
