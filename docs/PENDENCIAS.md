@@ -1,46 +1,47 @@
 # Pendências
 
-Atualizado em 26/11/2026.
+Atualizado em 30/11/2026.
 
 ## Feito recentemente
-- **Robô no WhatsApp** (+55 65 99246-3819), rodando na Oracle Cloud (máquina Always Free):
-  - entrega figurinhas do site pelo código `ZAPFIG <código>`, com som, animada ou normal, sem limite;
-  - cria figurinha pela conversa: foto, vídeo ou GIF → texto (em cima ou embaixo) → som (áudio da pessoa ou som de meme, com prévia) → figurinha. As escolhas são feitas em enquetes. Limite de 3 por pessoa por dia;
-  - ignora figurinhas recebidas; manda a mensagem de boas-vindas no máximo a cada 5 minutos por pessoa.
-- **Figurinha com som no formato nativo do WhatsApp** (envelope `audioStickerMessage`, campo 134), conferido com uma figurinha criada no próprio app.
-- **Site:**
-  - página "Robô no WhatsApp" (`/robo`) com conversa animada, número oficial e botão para salvar o contato;
-  - botão "Receber no meu WhatsApp" como caminho principal;
-  - download direto sem .zip;
-  - "Como usar" reescrito, animações nos elementos principais.
-- **Galeria:** 30 memes reais (Imgflip, KLIPY e sons do MyInstants) e 2 pacotes.
-- **Segurança:** auditoria completa, ver `SECURITY_REPORT.md`.
+- **Robô no WhatsApp** (+55 65 99246-3819), na Oracle Cloud:
+  - conversa em etapas numeradas (1/3 fundo, 2/3 texto, 3/3 som) com "Voltar" em todas;
+  - tirar o fundo da foto (com opção de desfazer), texto em cima, embaixo ou nos dois (pedidos separados);
+  - som do próprio vídeo, outro áudio, som de meme (4 principais + busca) ou sem som, sempre com prévia;
+  - transformar uma figurinha recebida em outra (com texto e/ou som);
+  - IA (OpenRouter, Gemini 2.5 Flash Lite) para perguntas e dúvidas fora do roteiro, com proteção contra manipulação;
+  - figurinha e áudio sempre como arquivos únicos (o celular não reaproveita versões antigas sem som);
+  - reenvio quando o celular pede a mensagem de novo; primeira mensagem de contato novo não se perde;
+  - ignora contas comerciais verificadas (selo azul) e a lista de números bloqueados;
+  - limite de 3 por dia; números sem limite e bloqueados são editados pelo site, sem mexer no servidor;
+  - atualização, versão e logs à distância pelo site (sem Cloud Shell);
+  - assinatura "feito por Augusto Luiz".
+- **Site/Worker:** sinal de vida, alerta e códigos de envio no banco D1 (o KV grátis estourava); limites de publicação na galeria.
+- **Segurança:** revisão de 29/11 (IA, robô, limites) e reteste com 85 PASS, ver `SECURITY_REPORT.md`.
 
 ## Para fazer manualmente (dono)
-- **Rotacionar as credenciais** que foram coladas no chat: token do Cloudflare, chave do KLIPY e chave do Freesound (ver `SECURITY_REPORT.md`, seção 6).
-- **Perfil do robô no WhatsApp:** foto com o logo do Zapfig, nome "Zapfig" e recado "Robô de figurinhas, mande uma foto".
-- **Domínio próprio** (ex.: zapfig.com.br): passa mais confiança, principalmente para quem vai mandar mensagem para o robô.
+- **Limite de gasto na chave da OpenRouter** (openrouter.ai/keys → editar → Credit limit).
+- **Trocar as chaves coladas no chat:** OpenRouter, Cloudflare, KLIPY e Freesound.
+- **Perfil do robô no WhatsApp:** foto com o logo (`docs/zapfig-logo-whatsapp.png`), nome "Zapfig" e recado.
+- **Alerta no celular:** assinar o tópico do ntfy (app ntfy) para saber quando o robô cair.
+
+## Dinheiro (sem cobrar)
+1. **Botão de apoio por Pix** no site (tela "Pronto!") e no robô, de vez em quando. Falta a chave Pix.
+2. **Google AdSense** no site: espaços na galeria e na tela de resultado; precisa de aprovação do Google.
+3. **Pacotes patrocinados** por lojas e influenciadores locais.
+4. Futuro: "ilimitado no robô" por assinatura via Pix.
 
 ## Próximas funcionalidades (ordem sugerida)
-1. **Tirar o fundo da foto no robô.** Pesado para a máquina Micro (1 GB); avaliar quando houver vaga na máquina ARM ou fazer como opcional.
-2. **Alerta se o robô cair:** aviso no WhatsApp ou e-mail do dono se a sessão desconectar ou a máquina parar.
-3. **Painel simples de uso:** figurinhas enviadas por dia (site e robô), pessoas atendidas, limites atingidos.
-4. **Pacote inteiro pelo WhatsApp:** botão "Receber no WhatsApp" na página do pacote (o robô manda as figurinhas uma a uma).
-5. **Figurinha por IA:** descrever e o Zapfig desenha (Workers AI via binding `AI`, sem chave). Também foto → desenho/3D. Dá para oferecer no robô ("mande um texto e eu desenho").
-6. **Voz por texto:** digitar a frase e gerar o áudio da figurinha (TTS).
-7. **Legenda falada automática:** transcrever o áudio e virar o texto da figurinha (Whisper no Workers AI).
-8. **Readicionar "Partir de uma figurinha da galeria"** no editor (etapa Escolher). O carregamento por `?de=<id>` continua funcionando.
-9. **Editor:**
-   - imagem por cima de vídeo/GIF;
-   - texto livre (posição, cor, fonte), emojis e adesivos;
-   - efeitos animados a partir de foto (tremer, girar, pulsar, zoom);
-   - modelos prontos ("antes e depois", "reação").
-10. **Galeria:**
-    - botão "Fazer a minha versão";
-    - ranking semanal, figurinha do dia, coleções por tema;
-    - perfil do criador sem login.
+1. **Galeria no D1:** tirar as figurinhas publicadas do KV (limite de 1000 gravações por dia) ou ativar o R2.
+2. **Painel simples de uso:** figurinhas por dia (site e robô), pessoas atendidas, uso e gasto da IA.
+3. **Escolher o trecho** do áudio ou do vídeo (hoje usa os primeiros 10 segundos).
+4. **Prévia do texto** antes da etapa do som.
+5. **Pacote inteiro pelo WhatsApp:** "Receber no WhatsApp" na página do pacote.
+6. **Figurinha por IA:** descrever e o Zapfig desenha; também no robô.
+7. **Voz por texto (TTS)** e **legenda automática** do áudio.
+8. **Editor do site:** imagem sobre vídeo, texto livre, emojis, efeitos animados, modelos prontos; readicionar "Partir de uma figurinha da galeria".
+9. **Galeria:** "Fazer a minha versão", ranking semanal, figurinha do dia, coleções.
 
 ## Adiado
-- App Android com "Adicionar ao WhatsApp" em um toque (por enquanto só site e robô).
-- R2 para os arquivos da galeria (hoje no KV `zapfig-files`); precisa ativar o R2 no painel do Cloudflare.
-- Máquina ARM da Oracle (mais forte): o script `bot/oracle-cloudshell.sh` tenta criar quando houver vaga em São Paulo.
+- App Android.
+- Mover o robô para a máquina ARM (mc-hermes tem 12 GB, mas está com o Minecraft).
+- Desligar ou apagar a máquina `zapfig-bot` sobrando (163.176.216.50), que não é usada.
