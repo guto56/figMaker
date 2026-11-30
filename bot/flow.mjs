@@ -146,7 +146,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined)
   }
 
-  async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇') {
+  async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇 (ou responda com o número)') {
     s.options = options
     s.question = question
     s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
@@ -426,7 +426,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // pedido vago ("criar do zero"): enquete com as formas de criar
     if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s) {
       if (s) end(s)
-      return startMenu(sock, user, jid, res.reply)
+      if (res.reply && !/^bora/i.test(res.reply.trim())) await say(sock, jid, res.reply)
+      return startMenu(sock, user, jid)
     }
     if (res.reply) await say(sock, jid, res.reply)
     if (!real.length) return
@@ -457,7 +458,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const s = { user, jid, stage: 'start-menu', pending: {} }
     sessions.set(user, s)
     touch(s)
-    await ask(sock, s, title || 'Bora! Escolha como quer criar 👇', [OPT.useMine, OPT.aiMeme, OPT.aiDraw], '')
+    await ask(sock, s, title || 'Bora! Escolha como quer criar 👇', [OPT.useMine, OPT.aiMeme, OPT.aiDraw], '(toque em uma opção ou responda com o número)')
   }
 
   function addPending(s, a) {
@@ -576,7 +577,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s.collageSent = true
     }
     const labels = s.aiOptions.map((o, i) => `${i + 1}. ${[o.top, o.bottom].filter(Boolean).join(' / ')}`.slice(0, 90))
-    await ask(sock, s, 'Escolha o meme', [...labels, OPT.moreIdeas, OPT.newIdea], 'Toque em uma opção 👇')
+    await ask(sock, s, 'Escolha o meme', [...labels, OPT.moreIdeas, OPT.newIdea])
   }
 
   /** Imagem por IA: a pessoa descreve, a IA desenha; depois segue o caminho normal da foto. */
