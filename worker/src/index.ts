@@ -822,6 +822,24 @@ async function botAi(req: Request, env: Env) {
   return json({ reply })
 }
 
+/** Contatos do robô (números de quem já usou): POST pede, PUT o robô entrega, GET lê. Só com o token. */
+async function botContacts(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  if (req.method === 'POST') {
+    await stPut(env, 'bot:contactsreq', 1, 600)
+    return json({ ok: true })
+  }
+  if (req.method === 'PUT') {
+    const list = await req.json().catch(() => null)
+    if (!Array.isArray(list)) return err('Lista inválida.')
+    await stPut(env, 'bot:contacts', { at: Date.now(), list: list.slice(0, 20000) })
+    return json({ ok: true, n: list.length })
+  }
+  if (req.method === 'GET') return json((await stGet(env, 'bot:contacts')) ?? { at: 0, list: [] }, 200, { 'cache-control': 'no-store' })
+  return err('Método não permitido.', 405)
+}
+
 async function heartbeat(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
@@ -846,7 +864,9 @@ async function heartbeat(req: Request, env: Env) {
   const ignored = (await stGet<string[]>(env, 'bot:ignored')) ?? []
   const logs = await stGet<string>(env, 'bot:logsreq')
   if (logs) await stDel(env, 'bot:logsreq')
-  return json({ ok: true, update: !!update, unlimited, ignored, logs })
+  const contacts = await stGet<number>(env, 'bot:contactsreq')
+  if (contacts) await stDel(env, 'bot:contactsreq')
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts })
 }
 
 async function notify(env: Env, title: string, message: string, priority: 'high' | 'default') {
@@ -906,6 +926,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/heartbeat' && method === 'POST') return await heartbeat(req, env)
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
   if (p === '/api/bot/logs') return await botLogs(req, env)
+  if (p === '/api/bot/contacts') return await botContacts(req, env)
   if (p === '/api/bot/ai' && method === 'POST') return await botAi(req, env)
   if (p === '/api/ai/meme' && method === 'POST') return await aiMeme(req, env)
   if (p === '/api/ai/image' && method === 'POST') return await aiImage(req, env)

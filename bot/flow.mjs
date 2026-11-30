@@ -7,6 +7,7 @@ import { DAILY_LIMIT, consume, remaining } from './limits.mjs'
 import { cutoutAvailable, removeBackground } from './cutout.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
+import { setOptOut, track } from './users.mjs'
 
 const SITE = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
 const SESSION_MS = 10 * 60 * 1000
@@ -215,6 +216,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         await sendSticker(sock, jid, { webp: st.webp, kind: st.kind, ogg: s.audio || null }, undefined)
         log.log?.(`conversa: figurinha enviada (${st.kind}${s.audio ? `, com som ${s.audio.length} bytes` : ', sem som'})`)
         consume(s.user)
+        track(s.user, 'made')
         ok = true
         const left = remaining(s.user)
         await say(sock, jid,
@@ -738,6 +740,13 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   async function onMessage(sock, m) {
     const jid = m.key.remoteJid
     const user = userKey(m)
+    track(user)
+    // "sair": não recebe mais avisos de novidades (as figurinhas continuam funcionando)
+    if (['sair', 'parar avisos', 'nao quero avisos'].includes(norm(textOf(m))) && !sessions.get(user)) {
+      setOptOut(user, true)
+      await say(sock, jid, '✔️ Pronto, você não vai mais receber avisos de novidades. As figurinhas continuam funcionando normalmente.')
+      return true
+    }
     const vote = readVote(sock, m)
     // a conversa é achada pela pessoa ou pela própria enquete (o WhatsApp às vezes manda o voto
     // com outro identificador da pessoa, @lid em vez do número)

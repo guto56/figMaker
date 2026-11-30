@@ -19,6 +19,7 @@ import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
 import { isIgnored, setExtraUnlimited, setIgnored } from './limits.mjs'
+import { contacts, track } from './users.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
 import { attachAudio, oggSeconds, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
@@ -97,6 +98,17 @@ function sendLogs(since) {
   })
 }
 
+/** Manda ao site a lista de quem já falou com o robô (para avisos de novidades). */
+let botSelf = ''
+function sendContacts() {
+  try {
+    const list = contacts(AUTH_DIR, botSelf)
+    api('/api/bot/contacts', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(list) }).catch(() => {})
+  } catch (e) {
+    console.error('contatos:', e?.message)
+  }
+}
+
 async function heartbeat() {
   try {
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined }) })
@@ -104,6 +116,7 @@ async function heartbeat() {
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (Array.isArray(d.ignored)) setIgnored(d.ignored)
     if (d.logs) sendLogs(d.logs)
+    if (d.contacts) sendContacts()
     if (d.update) selfUpdate()
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }
@@ -227,6 +240,7 @@ async function handle(sock, m, live = true) {
     }
     await sendSticker(sock, jid, job, m)
     await api(`/api/bot/send/${code}/done`, { method: 'POST' }).catch(() => {})
+    track(m.key.remoteJidAlt || jid, 'code')
     console.log(`enviada ${code} (${job.kind}${job.ogg ? ', com som' : ''})`)
   } catch (e) {
     console.error('falha ao enviar', code, e?.message)
@@ -275,6 +289,7 @@ async function start() {
     if (connection === 'open') {
       connected = true
       heartbeat()
+      botSelf = sock.user?.id || ""
       console.log(`Robô conectado como ${sock.user?.id}. Esperando pedidos…`)
     }
     if (connection === 'close') {
