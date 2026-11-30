@@ -193,7 +193,10 @@ async function sendSticker(sock, jid, job, quoted) {
 // criar figurinha pela conversa (foto/vídeo → texto → som → figurinha)
 async function aiReply(stage, text) {
   const r = await api('/api/bot/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ stage, text }) })
-  if (!r.ok) return null
+  if (!r.ok) {
+    console.error('IA respondeu', r.status)
+    return null
+  }
   return (await r.json().catch(() => ({}))).reply || null
 }
 // memes e imagens por IA (o site guarda as chaves e os limites)
@@ -210,7 +213,16 @@ const memeAi = {
     return Buffer.from(await r.arrayBuffer())
   },
 }
-const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi })
+// conversa de criação: a IA transforma o pedido em ações (meme, desenho, texto, som, gerar)
+async function agentReply(context, text) {
+  const r = await api('/api/bot/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context, text }) })
+  if (!r.ok) {
+    console.error('IA (agente) respondeu', r.status)
+    return null
+  }
+  return r.json()
+}
+const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi, agent: agentReply })
 
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
