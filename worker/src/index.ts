@@ -617,7 +617,7 @@ async function botRoute(req: Request, env: Env, code: string, part?: string) {
 /* ---------------- saúde do robô ---------------- */
 // O robô manda um "estou vivo" a cada minuto; um cron confere a cada 5 minutos e avisa o dono
 // (notificação no app ntfy) quando ele cai e quando volta.
-type Heartbeat = { at: number; connected: boolean; since: number; version?: string; updatedAt?: number; updateError?: string }
+type Heartbeat = { at: number; connected: boolean; since: number; version?: string; updatedAt?: number; updateError?: string; broadcast?: unknown }
 type AlertState = { down: boolean; at: number; reason?: string }
 
 /** Dono pede atualização do robô (mesmo token do robô). GET mostra o estado. */
@@ -1051,6 +1051,33 @@ async function botAi(req: Request, env: Env) {
   return json({ reply })
 }
 
+/** Aviso de novidades: POST {text} cria (para os contatos do robô), POST {stop:true} para, GET mostra o andamento. */
+async function botBroadcast(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  if (req.method === 'GET') {
+    const job = await stGet<{ id: string; numbers: string[] }>(env, 'bot:broadcast')
+    const hb = await stGet<Heartbeat>(env, 'bot:hb')
+    return json({ id: job?.id, total: job?.numbers?.length ?? 0, status: hb?.broadcast ?? null })
+  }
+  if (req.method !== 'POST') return err('Método não permitido.', 405)
+  const body = (await req.json().catch(() => ({}))) as { text?: string; stop?: boolean }
+  const cur = await stGet<{ id: string; text: string; numbers: string[] }>(env, 'bot:broadcast')
+  if (body.stop) {
+    if (cur) await stPut(env, 'bot:broadcast', { ...cur, stop: true })
+    return json({ ok: true, stopped: true })
+  }
+  const text = String(body.text ?? '').slice(0, 1500)
+  if (!text.trim()) return err('Falta o texto.')
+  const list = ((await stGet<{ list: { number: string }[] }>(env, 'bot:contacts'))?.list ?? []).map((c) => c.number)
+  const extra = (await stGet<string[]>(env, 'bot:contacts_extra')) ?? []
+  // só números de telefone (identificadores @lid longos ficam de fora)
+  const numbers = [...new Set([...list, ...extra].map((n) => String(n).replace(/\D/g, '')))].filter((n) => n.length >= 10 && n.length <= 13)
+  const job = { id: `aviso-${Date.now().toString(36)}`, text, numbers }
+  await stPut(env, 'bot:broadcast', job)
+  return json({ ok: true, id: job.id, total: numbers.length })
+}
+
 /** Contatos do robô (números de quem já usou): POST pede, PUT o robô entrega, GET lê. Só com o token. */
 async function botContacts(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
@@ -1072,7 +1099,7 @@ async function botContacts(req: Request, env: Env) {
 async function heartbeat(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
-  const body = (await req.json().catch(() => ({}))) as { connected?: boolean; version?: string; updateError?: string }
+  const body = (await req.json().catch(() => ({}))) as { connected?: boolean; version?: string; updateError?: string; broadcast?: unknown }
   const prev = await stGet<Heartbeat>(env, 'bot:hb')
   const connected = !!body.connected
   const version = typeof body.version === 'string' ? body.version.slice(0, 12) : undefined
@@ -1083,6 +1110,7 @@ async function heartbeat(req: Request, env: Env) {
     version,
     updatedAt: version && prev?.version && prev.version !== version ? Date.now() : prev?.updatedAt,
     updateError: typeof body.updateError === 'string' ? body.updateError.slice(0, 300) : undefined,
+    broadcast: body.broadcast && typeof body.broadcast === 'object' ? body.broadcast : undefined,
   }
   await stPut(env, 'bot:hb', hb)
   // atualização pedida pelo dono: o robô baixa a versão nova e reinicia (uma vez)
@@ -1095,7 +1123,8 @@ async function heartbeat(req: Request, env: Env) {
   if (logs) await stDel(env, 'bot:logsreq')
   const contacts = await stGet<number>(env, 'bot:contactsreq')
   if (contacts) await stDel(env, 'bot:contactsreq')
-  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts })
+  const broadcast = await stGet<{ id: string; text: string; numbers: string[]; stop?: boolean }>(env, 'bot:broadcast')
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast })
 }
 
 async function notify(env: Env, title: string, message: string, priority: 'high' | 'default') {
@@ -1156,6 +1185,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
   if (p === '/api/bot/logs') return await botLogs(req, env)
   if (p === '/api/bot/contacts') return await botContacts(req, env)
+  if (p === '/api/bot/broadcast') return await botBroadcast(req, env)
   if (p === '/api/bot/ai' && method === 'POST') return await botAi(req, env)
   if (p === '/api/bot/agent' && method === 'POST') return await botAgent(req, env)
   if (p === '/api/ai/meme' && method === 'POST') return await aiMeme(req, env)

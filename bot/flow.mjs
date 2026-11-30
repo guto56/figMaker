@@ -959,6 +959,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     let text
     const raw = textOf(m).trim()
     const greet = !t || /^(oi+|ola|ol[aá]|eae|e ai|opa|bom dia|boa tarde|boa noite|menu|inicio|start|comecar)( .{0,12})?$/.test(t)
+    // "criar" (do aviso de novidades) abre a enquete de como criar
+    if (/^(criar|cria|crie|criar figurinha|comecar|começar|novidades?)$/.test(t)) return startMenu(sock, user, jid)
     // a mensagem do botão do site ("Oi! Quero fazer uma figurinha") recebe as boas-vindas
     const siteHello = /^oi\b.{0,20}(fazer|criar).{0,10}figurinha$/.test(t)
     const words = t.split(/\s+/).filter(Boolean).length

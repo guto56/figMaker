@@ -20,6 +20,7 @@ import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
 import { isIgnored, setExtraUnlimited, setIgnored } from './limits.mjs'
 import { contacts, track } from './users.mjs'
+import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
 import { attachAudio, oggSeconds, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
@@ -100,6 +101,7 @@ function sendLogs(since) {
 
 /** Manda ao site a lista de quem já falou com o robô (para avisos de novidades). */
 let botSelf = ''
+let currentSock = null
 function sendContacts() {
   try {
     const list = contacts(AUTH_DIR, botSelf)
@@ -111,12 +113,14 @@ function sendContacts() {
 
 async function heartbeat() {
   try {
-    const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined }) })
+    const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus() }) })
     const d = await r.json().catch(() => ({}))
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (Array.isArray(d.ignored)) setIgnored(d.ignored)
     if (d.logs) sendLogs(d.logs)
     if (d.contacts) sendContacts()
+    if (d.broadcast?.stop) stopBroadcast()
+    else if (d.broadcast?.id && currentSock) runBroadcast(currentSock, d.broadcast, console).catch((e) => console.error('aviso:', e?.message))
     if (d.update) selfUpdate()
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }
@@ -302,6 +306,7 @@ async function start() {
       connected = true
       heartbeat()
       botSelf = sock.user?.id || ""
+      currentSock = sock
       console.log(`Robô conectado como ${sock.user?.id}. Esperando pedidos…`)
     }
     if (connection === 'close') {
