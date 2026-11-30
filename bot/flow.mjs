@@ -651,16 +651,28 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         const opt = s.aiOptions?.[s.options.indexOf(a)]
         if (!opt) return
         let data
-        const gif = opt.kind === 'gif' && opt.media
-        try {
-          const r = await fetch(SITE + (gif ? opt.media : opt.image))
+        let gif = opt.kind === 'gif' && opt.media
+        const get = async (u) => {
+          const r = await fetch(SITE + u)
           if (!r.ok) throw new Error('imagem')
-          data = Buffer.from(await r.arrayBuffer())
-          if (data.length > MAX_MEDIA) throw new Error('grande')
+          const b = Buffer.from(await r.arrayBuffer())
+          if (b.length > MAX_MEDIA) throw new Error('grande')
+          return b
+        }
+        try {
+          if (opt.kind === 'web') {
+            // imagem da internet: a original (melhor, pode ser GIF); se o site bloquear, a miniatura do Google
+            data = await get(opt.media).catch(() => get(opt.image))
+            if (data.subarray(0, 4).toString('latin1') === 'GIF8') gif = true
+            // qualquer outro formato (webp, png, avif…) vira PNG para o ffmpeg não tropeçar
+            else data = await sharp(data, { animated: false, limitInputPixels: 40_000_000 }).png().toBuffer()
+          } else {
+            data = await get(gif ? opt.media : opt.image)
+          }
         } catch {
           return say(sock, jid, '⚠️ Não consegui abrir esse meme agora. Escolha outro.')
         }
-        const ext = gif ? (/\.(mp4|webm)/i.test(decodeURIComponent(opt.media)) ? 'mp4' : 'gif') : 'jpg'
+        const ext = opt.kind === 'web' ? (gif ? 'gif' : 'png') : gif ? (/\.(mp4|webm)/i.test(decodeURIComponent(opt.media)) ? 'mp4' : 'gif') : 'jpg'
         Object.assign(s, { media: { type: gif ? 'gif' : 'image', ext, data }, hasBg: false, steps: ['sound'], audio: null })
         s.stillPreview = gif ? opt.image : null
         s.origMedia = s.media
@@ -672,7 +684,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         }
         // prévia do meme com o texto, antes de escolher o som (GIF: primeiro quadro)
         try {
-          const base = gif ? Buffer.from(await (await fetch(SITE + opt.image)).arrayBuffer()) : data
+          const base = gif && opt.kind !== 'web' ? Buffer.from(await (await fetch(SITE + opt.image)).arrayBuffer()) : data
           const [top, bottom] = s.textPosition === 'both' ? s.text.split('\n') : s.textPosition === 'top' ? [s.text, ''] : ['', s.text || '']
           const png = await stillWithText(base, top, bottom)
           await sock.sendMessage(jid, { image: png, caption: gif ? '👆 Seu meme (vai ficar animado)' : '👆 Seu meme' })

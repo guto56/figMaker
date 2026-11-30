@@ -154,7 +154,7 @@ export async function createSend(s: { kind: string; webp: Blob; ogg?: Blob | nul
 }
 
 /* memes com IA */
-export type AiMeme = { id: string; title: string; image: string; top: string; bottom: string }
+export type AiMeme = { id: string; title: string; image: string; media?: string; kind?: string; top: string; bottom: string }
 export async function aiMeme(body: { idea?: string; template?: string }): Promise<AiMeme[]> {
   const r = await fetch('/api/ai/meme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   const d = await r.json().catch(() => ({}))
@@ -168,4 +168,11 @@ export async function aiImage(prompt: string): Promise<Blob> {
     throw new Error(d.error || 'Não consegui gerar a imagem. Tente de novo.')
   }
   return r.blob()
+}
+export type WebImage = { title: string; image: string; thumb: string; source: string }
+export async function searchImages(q: string): Promise<WebImage[]> {
+  const r = await fetch('/api/ai/search', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q }) })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(d.error || 'A busca não respondeu. Tente de novo.')
+  return d.items as WebImage[]
 }

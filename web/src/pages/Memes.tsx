@@ -1,16 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { aiImage, aiMeme, searchMedia, type AiMeme, type MediaItem } from '../lib/api'
+import { aiImage, aiMeme, searchImages, searchMedia, type AiMeme, type MediaItem, type WebImage } from '../lib/api'
 import { drawText } from '../lib/compose'
 
-type Tab = 'ia' | 'famosos' | 'imagem'
+type Tab = 'ia' | 'web' | 'famosos' | 'imagem'
 const TABS: Array<[Tab, string, string]> = [
   ['ia', '✨ Criar com IA', 'Conte a situação e a IA escolhe o meme e escreve o texto.'],
+  ['web', '🌐 Buscar na internet', 'Busque qualquer imagem, como no Google, e coloque o seu texto.'],
   ['famosos', '🔎 Memes famosos', 'Escolha um meme conhecido e escreva (ou peça) o texto.'],
   ['imagem', '🎨 Gerar imagem', 'Descreva uma cena e a IA desenha a imagem do seu meme.'],
 ]
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const S = 512
+
+/** Usa a imagem original; se o site dela bloquear, usa a reserva (miniatura). */
+function useBestSrc(src: string, fallback?: string) {
+  const [best, setBest] = useState(fallback ? '' : src)
+  useEffect(() => {
+    if (!fallback) return setBest(src)
+    setBest('')
+    let ok = true
+    fetch(src).then((r) => (r.ok && (r.headers.get('content-type') ?? '').startsWith('image/') ? src : fallback)).catch(() => fallback).then((u) => ok && setBest(u))
+    return () => { ok = false }
+  }, [src, fallback])
+  return best
+}
 
 /** Prévia do meme (imagem inteira + texto de cima e de baixo), igual à figurinha. */
 function MemePreview({ src, top, bottom }: { src: string; top: string; bottom: string }) {
@@ -58,7 +72,8 @@ function useToMaker() {
   }
 }
 
-function MemeEditor({ src, name, initial, template }: { src: string; name: string; initial?: { top: string; bottom: string }; template?: string }) {
+function MemeEditor({ src: rawSrc, fallback, name, initial, template }: { src: string; fallback?: string; name: string; initial?: { top: string; bottom: string }; template?: string }) {
+  const src = useBestSrc(rawSrc, fallback)
   const [top, setTop] = useState(initial?.top ?? '')
   const [bottom, setBottom] = useState(initial?.bottom ?? '')
   const [ideas, setIdeas] = useState<AiMeme[]>([])
@@ -90,7 +105,7 @@ function MemeEditor({ src, name, initial, template }: { src: string; name: strin
   }
   return (
     <div className="panel grid gap-6 p-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] sm:p-6">
-      <MemePreview src={src} top={top} bottom={bottom} />
+      {src ? <MemePreview src={src} top={top} bottom={bottom} /> : <div className="aspect-square w-full animate-pulse rounded-xl bg-surface" />}
       <div className="flex flex-col gap-4">
         <h3 className="text-xl">{name}</h3>
         <label className="grid gap-1.5 text-sm">
@@ -120,7 +135,7 @@ function MemeEditor({ src, name, initial, template }: { src: string; name: strin
           </div>
         )}
         {err && <p className="text-sm text-accent" role="alert">{err}</p>}
-        <button type="button" className="btn-main mt-auto" onClick={() => toMaker(src, top, bottom, name)}>Fazer figurinha com som →</button>
+        <button type="button" className="btn-main mt-auto" disabled={!src} onClick={() => toMaker(src, top, bottom, name)}>Fazer figurinha com som →</button>
         <p className="text-xs text-muted">No próximo passo você coloca som e recebe no WhatsApp.</p>
       </div>
     </div>
@@ -164,9 +179,57 @@ function AiTab() {
               </button>
             ))}
           </div>
-          {sel && <MemeEditor key={pick + sel.id} src={sel.image} name={sel.title} initial={{ top: sel.top, bottom: sel.bottom }} template={sel.id} />}
+          {sel && <MemeEditor key={pick + sel.id} src={sel.kind === 'web' && sel.media ? sel.media : sel.image} fallback={sel.kind === 'web' ? sel.image : undefined} name={sel.title} initial={{ top: sel.top, bottom: sel.bottom }} template={sel.id.startsWith('imgflip-') ? sel.id : undefined} />}
         </>
       )}
+    </div>
+  )
+}
+
+function WebTab() {
+  const [q, setQ] = useState('')
+  const [items, setItems] = useState<WebImage[]>([])
+  const [sel, setSel] = useState<WebImage | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const go = async () => {
+    if (!q.trim()) return
+    setBusy(true)
+    setErr('')
+    setSel(null)
+    try {
+      setItems(await searchImages(q))
+    } catch (e) {
+      setErr((e as Error).message)
+      setItems([])
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (sel) {
+    return (
+      <div className="grid gap-4">
+        <button type="button" className="btn-ghost -ml-3 w-fit text-muted" onClick={() => setSel(null)}>← Voltar aos resultados</button>
+        <MemeEditor src={sel.image} fallback={sel.thumb} name={sel.title || q} />
+      </div>
+    )
+  }
+  return (
+    <div className="grid gap-5">
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); go() }}>
+        <input className="field min-w-0 flex-1" maxLength={80} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ex.: chaves triste, faustão, gato assustado" aria-label="Buscar imagem na internet" />
+        <button className="btn-main" disabled={busy || !q.trim()}>{busy ? 'Buscando…' : '🌐 Buscar'}</button>
+      </form>
+      {err && <p className="text-accent" role="alert">{err}</p>}
+      <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+        {items.map((m, i) => (
+          <button key={i} type="button" onClick={() => setSel(m)} className="group overflow-hidden rounded-xl bg-surface text-left ring-1 ring-line hover:ring-accent">
+            <img src={m.thumb} alt="" loading="lazy" className="aspect-square w-full object-cover transition group-hover:scale-105" />
+            <span className="block truncate px-2 py-1.5 text-xs text-muted">{m.source}</span>
+          </button>
+        ))}
+      </div>
+      {items.length > 0 && <p className="text-xs text-muted">Imagens encontradas na internet; elas têm dono. Use só para figurinhas pessoais.</p>}
     </div>
   )
 }
@@ -255,6 +318,7 @@ export default function Memes() {
       <p className="mt-3 text-sm text-muted">{TABS.find(([id]) => id === tab)?.[2]}</p>
       <div className="mt-8">
         {tab === 'ia' && <AiTab />}
+        {tab === 'web' && <WebTab />}
         {tab === 'famosos' && <FamousTab />}
         {tab === 'imagem' && <ImageTab />}
       </div>

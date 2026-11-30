@@ -34,6 +34,7 @@ export interface Env {
   AI_IMAGE_DAILY?: string
   SEARCH_DAILY?: string
   GOOGLE_KEY?: string
+  SERPER_KEY?: string
   GOOGLE_CX?: string
   AI_MEME_DAILY?: string
   WA_NUMBER: string
@@ -758,14 +759,36 @@ async function aiMeme(req: Request, env: Env) {
     const pool = all.slice(0, 100)
     const lista = pool.map((m, i) => `${i + 1}. ${m.name}`).join('\n')
     const ask = () => openrouter(env, MEME_SYSTEM, `Modelos de meme (Imgflip):\n${lista}\n\nTema: <pedido>${idea}</pedido>
-Se o pedido cita uma pessoa famosa, personagem, animal ou cena específica que NÃO está claramente na lista (ex.: "will smith", "gatinho", "faustão"), use especifico=true e "busca" com 2 a 4 palavras em inglês para achar GIFs desse meme (ex.: "will smith slap", "cute kitten", "faustao").
+Se o pedido cita uma pessoa famosa, personagem, animal ou cena específica que NÃO está claramente na lista (ex.: "will smith", "gatinho", "chaves triste"), use especifico=true e "busca" com 2 a 5 palavras para achar a imagem desse meme no Google (em português se for algo brasileiro, ex.: "chaves triste meme", "faustão errou meme"; senão em inglês, ex.: "will smith slap meme"). Se a pessoa pedir GIF/animado, use "animado":true.
 Escreva 3 opções de texto. Se especifico=false, cada opção usa um modelo DIFERENTE da lista (pelo número "n").
-Formato: {"especifico":false,"busca":"","opcoes":[{"n":1,"cima":"...","baixo":"..."}]}`)
+Formato: {"especifico":false,"animado":false,"busca":"","opcoes":[{"n":1,"cima":"...","baixo":"..."}]}`)
     // a IA às vezes devolve JSON quebrado: tenta de novo uma vez
     const out: any = await ask().catch(() => ask()).catch(() => ({}))
     // pedido curto ("gatinho", "faustão") que não é o nome de um meme da lista: busca o GIF mesmo que a IA não marque
     const short = idea.split(/\s+/).filter(Boolean).length <= 3 && !pool.some((m) => m.name.toLowerCase().includes(idea.toLowerCase()))
     if ((out.especifico || short) && (out.busca || idea)) {
+      const texts0 = (out.opcoes ?? []).slice(0, 3)
+      // imagem do Google (como a pessoa faria buscando), se não pediu animado
+      if (!out.animado && (env.SERPER_KEY || env.GOOGLE_KEY)) {
+        const day = new Date().toISOString().slice(0, 10)
+        const used = (await stGet<number>(env, `aisearch:${day}`)) ?? 0
+        if (used < Number(env.SEARCH_DAILY || 95)) {
+          await stPut(env, `aisearch:${day}`, used + 1, 3 * 86400)
+          const found = await googleImages(env, String(out.busca || idea).slice(0, 80), 3)
+          if (found.length) {
+            const options = found.map((g, i) => ({
+              id: `web-${i}`,
+              title: g.title || g.source,
+              image: g.thumb,
+              media: g.image,
+              kind: 'web',
+              top: capLine(texts0[i % Math.max(1, texts0.length)]?.cima),
+              bottom: capLine(texts0[i % Math.max(1, texts0.length)]?.baixo),
+            }))
+            return json({ options })
+          }
+        }
+      }
       const res = await klipy(env, new URL(`https://x/?type=gifs&q=${encodeURIComponent(String(out.busca || idea).slice(0, 60))}`))
       let items = res.ok ? (((await res.json()) as any).items ?? []) : []
       if (!items.length && !out.busca) items = []
@@ -800,6 +823,7 @@ Formato: {"especifico":false,"busca":"","opcoes":[{"n":1,"cima":"...","baixo":".
 let lastGoogleError = ''
 type Found2 = { title: string; image: string; thumb: string; source: string }
 async function googleImages(env: Env, q: string, n = 8): Promise<Found2[]> {
+  if (env.SERPER_KEY) return serperImages(env, q, n)
   if (!env.GOOGLE_KEY || !env.GOOGLE_CX) return []
   const qs = new URLSearchParams({ key: env.GOOGLE_KEY, cx: env.GOOGLE_CX, q, searchType: 'image', num: String(Math.min(10, n)), safe: 'active', gl: 'br', hl: 'pt-BR' })
   const r = await fetch(`https://customsearch.googleapis.com/customsearch/v1?${qs}`, { cf: { cacheTtlByStatus: { '200-299': 86400, '300-599': 0 }, cacheEverything: true } })
@@ -820,6 +844,40 @@ async function googleImages(env: Env, q: string, n = 8): Promise<Found2[]> {
         image: await signedProxy(env, link.toString()),
         thumb: await signedProxy(env, thumb.toString()),
         source: link.hostname.replace(/^www\./, ''),
+      })
+    } catch {
+      /* link inválido */
+    }
+  }
+  return out
+}
+
+/** Google Imagens via Serper.dev (o Google fechou a API própria para contas novas). */
+async function serperImages(env: Env, q: string, n: number): Promise<Found2[]> {
+  const r = await fetch('https://google.serper.dev/images', {
+    method: 'POST',
+    headers: { 'x-api-key': env.SERPER_KEY!, 'content-type': 'application/json' },
+    body: JSON.stringify({ q, gl: 'br', hl: 'pt-br', num: Math.min(20, n * 2), safe: 'active' }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!r.ok) {
+    lastGoogleError = `serper ${r.status} ${(await r.text()).slice(0, 300)}`
+    console.error(lastGoogleError)
+    return []
+  }
+  const d: any = await r.json()
+  const out: Found2[] = []
+  for (const it of d.images ?? []) {
+    if (out.length >= n) break
+    try {
+      const link = new URL(String(it.imageUrl))
+      if (link.protocol !== 'https:' || !publicHost(link.hostname) || /\.svg(\?|$)/i.test(link.pathname)) continue
+      const thumb = it.thumbnailUrl ? new URL(String(it.thumbnailUrl)) : link
+      out.push({
+        title: String(it.title ?? '').slice(0, 80),
+        image: await signedProxy(env, link.toString()),
+        thumb: await signedProxy(env, thumb.toString()),
+        source: String(it.domain ?? link.hostname).replace(/^www\./, ''),
       })
     } catch {
       /* link inválido */
