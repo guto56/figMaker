@@ -31,6 +31,7 @@ Atualizado em 30/11/2026.
 4. Futuro: "ilimitado no robô" por assinatura via Pix.
 
 ## Próximas funcionalidades (ordem sugerida)
+0. **Código do site entregue uma vez só:** se a pessoa repete o mesmo `ZAPFIG <código>` enquanto o robô está fora do ar, ao voltar ele entrega a figurinha repetida (visto em 01/12 com o código 3NAMAJ, entregue 3 vezes). Guardar os códigos em andamento para não repetir.
 1. **Galeria no D1:** tirar as figurinhas publicadas do KV (limite de 1000 gravações por dia) ou ativar o R2.
 2. **Painel simples de uso:** figurinhas por dia (site e robô), pessoas atendidas, uso e gasto da IA.
 3. **Escolher o trecho** do áudio ou do vídeo (hoje usa os primeiros 10 segundos).
