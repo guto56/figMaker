@@ -6,6 +6,8 @@ export const PLANS = {
   day: { amount: 0.05, days: 1, label: '1 dia sem limite' },
   week: { amount: 0.25, days: 7, label: '7 dias sem limite' },
   month: { amount: 0.99, days: 30, label: '30 dias sem limite' },
+  // só para o dono testar (o robô nunca oferece): 1 centavo, 1 hora
+  test: { amount: 0.01, days: 1 / 24, label: 'teste (1 hora sem limite)' },
 } as const
 export type Plan = keyof typeof PLANS
 
