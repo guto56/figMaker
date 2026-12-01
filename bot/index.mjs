@@ -7,6 +7,7 @@ import {
   Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   generateWAMessageFromContent,
   prepareWAMessageMedia,
   useMultiFileAuthState,
@@ -270,7 +271,16 @@ async function handle(sock, m, live = true) {
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))
+  // versão atual do WhatsApp Web (direto do site dele); com versão velha o WhatsApp recusa a conexão (código 405)
+  let version
+  try {
+    const web = await fetchLatestWaWebVersion()
+    if (web?.isLatest) version = web.version
+  } catch {
+    /* tenta a lista do Baileys */
+  }
+  if (!version) version = (await fetchLatestBaileysVersion().catch(() => ({ version: undefined }))).version
+  console.log(`versão do WhatsApp Web: ${version ? version.join('.') : 'padrão do Baileys'}`)
   const sock = makeWASocket({
     version,
     auth: state,
