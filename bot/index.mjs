@@ -24,7 +24,7 @@ import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
-import { attachAudio, oggSeconds, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
+import { attachAudio, oggSeconds, patchStickerDecoder, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
 
 const API = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
 const TOKEN = process.env.BOT_TOKEN
@@ -39,6 +39,7 @@ const log = pino({ level: process.env.LOG_LEVEL || 'warn' })
 const CODE = /\bZAPFIG\s+([A-Z2-9]{6})\b/i
 
 patchStickerEncoder()
+patchStickerDecoder()
 if (process.env.DUMP_STICKERS === "1") inspectIncomingStickers() // diagnóstico, desligado por padrão
 
 // anti-abuso por pessoa: no máximo 15 figurinhas por hora

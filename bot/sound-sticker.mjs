@@ -147,3 +147,66 @@ export function uniqueWebp(webp) {
   riff.write('WEBP', 8, 'ascii')
   return Buffer.concat([riff, body])
 }
+
+/** Lê um varint do protobuf. */
+function varintAt(b, p) {
+  let v = 0
+  let s = 0
+  for (;;) {
+    if (p >= b.length) throw new Error('fim')
+    const x = b[p++]
+    v += (x & 127) * 2 ** s
+    if (x < 128) return [v, p]
+    s += 7
+    if (s > 63) throw new Error('varint')
+  }
+}
+
+/** Acha o campo `field` (tipo "bytes") no nível de cima de uma mensagem protobuf. */
+function findBytesField(buf, field) {
+  let p = 0
+  while (p < buf.length) {
+    let key
+    ;[key, p] = varintAt(buf, p)
+    const f = Math.floor(key / 8)
+    const wt = key & 7
+    if (wt === 0) [, p] = varintAt(buf, p)
+    else if (wt === 1) p += 8
+    else if (wt === 5) p += 4
+    else if (wt === 2) {
+      let len
+      ;[len, p] = varintAt(buf, p)
+      if (f === field) return buf.subarray(p, p + len)
+      p += len
+    } else return null
+  }
+  return null
+}
+
+/**
+ * Figurinha COM SOM recebida: o WhatsApp manda a figurinha só dentro do campo 134
+ * (audioStickerMessage), que o Baileys ainda não conhece e descarta. Aqui o decodificador
+ * acha esse campo e devolve a figurinha em message.stickerMessage, como uma figurinha normal.
+ */
+let decodePatched = false
+export function patchStickerDecoder() {
+  if (decodePatched) return
+  decodePatched = true
+  const decode = proto.Message.decode
+  proto.Message.decode = function (reader, length) {
+    const msg = decode.call(this, reader, length)
+    try {
+      if (msg && !msg.stickerMessage && (reader instanceof Uint8Array) && length === undefined) {
+        const wrap = findBytesField(reader, AUDIO_STICKER_MESSAGE_FIELD)
+        const inner = wrap && findBytesField(wrap, 1)
+        if (inner) {
+          const m = decode.call(this, inner)
+          if (m?.stickerMessage) msg.stickerMessage = m.stickerMessage
+        }
+      }
+    } catch {
+      /* formato inesperado: segue como veio */
+    }
+    return msg
+  }
+}
