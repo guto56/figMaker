@@ -33,6 +33,7 @@ const OPT = {
   nextSound: '🔁 Outro parecido',
   typeSound: '✍️ Digitar outro nome',
   moreSounds: '➡️ Mais 3 sons',
+  resend: '🔁 Não tocou? Mandar de novo',
   back: '⬅️ Voltar',
   useMine: '📷 Minha foto ou vídeo',
   findMedia: '🔎 Pesquisar imagem ou vídeo',
@@ -251,22 +252,28 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s.stage = 'search-input'
       return say(sock, s.jid, s.foundIdx ? `🔎 Acabaram os sons de "${s.query}".\n${SOUND_ASK}${BACK_HINT}` : `🔎 Não achei som com esse nome.\n${SOUND_ASK}${BACK_HINT}`)
     }
+    s.soundPage = page
+    return sendSoundPage(sock, s)
+  }
+
+  async function sendSoundPage(sock, s) {
+    const page = s.soundPage
     const nums = ['1️⃣', '2️⃣', '3️⃣']
     for (let i = 0; i < page.length; i++) {
       await say(sock, s.jid, `${nums[i]} ${page[i].item.title.slice(0, 60)}`)
       await sock.sendMessage(s.jid, { audio: await uniqueOgg(page[i].ogg).catch(() => page[i].ogg), mimetype: 'audio/ogg; codecs=opus', ptt: true })
     }
-    s.soundPage = page
     s.stage = 'sound-pick'
     const opts = page.map((p, i) => `${i + 1}. ${p.item.title.replace(/\s+/g, ' ')}`.slice(0, 60))
     if (s.foundIdx < s.found.length) opts.push(OPT.moreSounds)
-    opts.push(OPT.typeSound, OPT.back)
+    opts.push(OPT.resend, OPT.typeSound, OPT.back)
     await ask(sock, s, '👆 Ouça os sons acima\nQual você quer?', opts, '')
   }
 
   async function previewAndConfirm(sock, s, ogg, title, kind) {
     s.audio = ogg
     s.soundKind = kind
+    s.previewTitle = title
     log.log?.(`prévia de som (${kind}, ${ogg.length} bytes)`)
     await sock.sendMessage(s.jid, { audio: await uniqueOgg(ogg).catch(() => ogg), mimetype: 'audio/ogg; codecs=opus', ptt: true })
     if (s.pending?.generate) {
@@ -275,7 +282,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     }
     s.stage = 'sound-confirm'
     const q = kind === 'mine' ? '👆 Ouça o som acima\nUsar esse?' : `👆 Ouça o som acima: "${title.slice(0, 50)}"\nUsar esse?`
-    const opts = kind === 'mine' ? [OPT.ok, OPT.otherAudio, OPT.back] : [OPT.ok, OPT.nextSound, OPT.typeSound, OPT.back]
+    const opts = kind === 'mine' ? [OPT.ok, OPT.resend, OPT.otherAudio, OPT.back] : [OPT.ok, OPT.resend, OPT.nextSound, OPT.typeSound, OPT.back]
     await ask(sock, s, q, opts, '')
   }
 
@@ -1255,6 +1262,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       case 'sound-confirm':
         if (!a) return
         if (a === OPT.ok) return generate(sock, s)
+        // o áudio não abriu no celular: manda um arquivo novo
+        if (a === OPT.resend && s.audio) return previewAndConfirm(sock, s, s.audio, s.previewTitle || 'som', s.soundKind || 'mine')
         if (a === OPT.back) {
           s.audio = null
           return askSound(sock, s)
@@ -1279,6 +1288,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           return askSound(sock, s)
         }
         if (a === OPT.moreSounds) return playFound(sock, s)
+        if (a === OPT.resend && s.soundPage?.length) return sendSoundPage(sock, s)
         if (a === OPT.typeSound) {
           s.stage = 'search-input'
           return say(sock, jid, `${SOUND_ASK}${BACK_HINT}`)
