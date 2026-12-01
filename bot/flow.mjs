@@ -640,7 +640,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       sessions.set(user, s)
       touch(s)
       for (const a of real) addPending(s, a)
-      return memeFromIdea(sock, s, text)
+      const wasMemeIdea = s.stage === 'meme-idea'
+      return wasMemeIdea || /\bmemes?\b/i.test(text) || norm(text).split(/\s+/).length > 5 ? memeFromIdea(sock, s, text) : startFind(sock, s, text)
     }
     // pedido vago ("criar do zero"): enquete com as formas de criar
     if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s) {
@@ -660,6 +661,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       touch(s)
       for (const a of real.slice(first + 1)) addPending(s, a)
       const a = real[first]
+      // desenho só quando a pessoa pediu desenho; meme por IA só quando falou "meme" ou contou uma situação.
+      // O resto ("jacaré dançando") é busca de imagem ou vídeo.
+      const askedDraw = /\b(desenh\w*|ilustr\w*|(gera|gere|gerar|cria|crie|criar|faz|faça|fazer) (uma |um )?(imagem|desenho|arte))\b/i.test(text)
+      const askedMeme = /\bmemes?\b/i.test(text) || norm(text).split(/\s+/).length > 5
+      if ((a.type === 'draw' && !askedDraw) || (a.type === 'meme' && !askedMeme)) return startFind(sock, s, text)
       return a.type === 'meme' ? memeFromIdea(sock, s, a.idea || text) : drawFromIdea(sock, s, a.prompt || text)
     }
     if (!s) return
@@ -816,7 +822,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s.collageSent = true
     }
     const labels = s.aiOptions.map((o, i) => `${i + 1}. ${(o.title || 'Opção ' + (i + 1)).replace(/\s+/g, ' ')}`.slice(0, 70))
-    await ask(sock, s, 'Escolha a imagem', [...labels, OPT.moreIdeas, OPT.newIdea])
+    await ask(sock, s, 'Escolha a imagem', [...labels, OPT.moreIdeas, OPT.newIdea, OPT.back])
   }
 
   /** Imagem por IA: a pessoa descreve, a IA desenha; depois segue o caminho normal da foto. */
@@ -832,13 +838,18 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.origMedia = s.media
     await sock.sendMessage(s.jid, { image: img }).catch(() => {})
     s.stage = 'draw-confirm'
-    return ask(sock, s, '👆 Ficou assim. Vamos usar?', [OPT.useDrawing, OPT.drawAgain, OPT.newIdea], '')
+    return ask(sock, s, '👆 Ficou assim. Vamos usar?', [OPT.useDrawing, OPT.drawAgain, OPT.newIdea, OPT.back], '')
   }
 
   /* ---------- pesquisar imagem ou vídeo na internet ---------- */
   async function askFindType(sock, s) {
     s.stage = 'find-type'
-    await ask(sock, s, 'O que você quer procurar?', [OPT.findImage, OPT.findVideo, OPT.back])
+    await ask(sock, s, s.presetQuery ? `🔎 Procurar "${s.presetQuery.slice(0, 40)}" como:` : 'O que você quer procurar?', [OPT.findImage, OPT.findVideo, OPT.back])
+  }
+  /** Pedido solto ("jacaré dançando"): pergunta só se é imagem ou vídeo e já busca. */
+  async function startFind(sock, s, text) {
+    s.presetQuery = text.replace(/^\s*(quero|queria|procura|procure|busca|busque|acha|ache|me (manda|mande))\s+(um|uma|o|a)?\s*/i, '').trim().slice(0, 80) || text.slice(0, 80)
+    return askFindType(sock, s)
   }
   async function askFindInput(sock, s) {
     s.stage = 'find-input'
@@ -1048,6 +1059,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           return startMenu(sock, s.user, jid)
         }
         s.findType = a === OPT.findVideo ? 'video' : 'image'
+        if (s.presetQuery) {
+          const q = s.presetQuery
+          s.presetQuery = null
+          return runFind(sock, s, q)
+        }
         return askFindInput(sock, s)
 
       case 'find-input': {
@@ -1085,6 +1101,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
       case 'meme-ai-pick': {
         if (!a) return
+        if (a === OPT.back) {
+          end(s)
+          return startMenu(sock, s.user, jid, 'O que você quer fazer? 👇')
+        }
         if (a === OPT.moreIdeas) return memeFromIdea(sock, s, s.idea)
         if (a === OPT.newIdea) {
           s.stage = 'meme-idea'
@@ -1144,6 +1164,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
       case 'draw-confirm':
         if (!a) return
+        if (a === OPT.back) {
+          end(s)
+          return startMenu(sock, s.user, jid, 'O que você quer fazer? 👇')
+        }
         if (a === OPT.drawAgain) return drawFromIdea(sock, s, s.idea)
         if (a === OPT.newIdea) {
           s.stage = 'draw-idea'
