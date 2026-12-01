@@ -126,6 +126,8 @@ async function heartbeat() {
 }
 setInterval(heartbeat, 60_000).unref?.()
 const handled = new Set()
+let failures = 0
+let lastFail = 0
 
 async function api(path, init = {}) {
   const r = await fetch(`${API}${path}`, { ...init, headers: { authorization: `Bearer ${TOKEN}`, ...(init.headers || {}) } })
@@ -319,8 +321,21 @@ async function start() {
         setTimeout(start, 5000)
         return
       }
-      console.log('Conexão caiu, reconectando em 3 s…')
-      setTimeout(start, 3000)
+      const why = lastDisconnect?.error?.message || ''
+      console.log(`Conexão caiu (código ${status ?? '?'}: ${why.slice(0, 120)}), reconectando…`)
+      if (status === 403) console.error('O WhatsApp recusou o número (403): pode estar bloqueado/restrito. Abra o WhatsApp no celular do robô.')
+      if (status === 440) console.error('Outra conexão com a mesma sessão derrubou esta (440): há outro robô ligado com o mesmo número.')
+      // sessão corrompida: apaga e gera um código novo de pareamento
+      if (status === DisconnectReason.badSession || status === 401) {
+        console.error('Sessão inválida. Apagando a sessão e gerando um código novo em 5 s…')
+        rmSync(AUTH_DIR, { recursive: true, force: true })
+        setTimeout(start, 5000)
+        return
+      }
+      // muitas quedas seguidas: espera mais antes de tentar de novo
+      failures = Date.now() - lastFail < 60_000 ? failures + 1 : 1
+      lastFail = Date.now()
+      setTimeout(start, Math.min(60_000, 3000 * failures))
     }
   })
 
