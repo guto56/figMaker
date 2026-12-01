@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const FONT = fileURLToPath(new URL('./assets/Anton.ttf', import.meta.url))
-const MAX_SECONDS = 6 // animadas: curto para caber em 500 KB e gerar rápido na máquina pequena
+// animadas: até 10 s (o máximo da figurinha do WhatsApp, igual ao som), cabendo em 500 KB
+const MAX_SECONDS = Number(process.env.STICKER_VIDEO_MAX || 10)
 
 function ffmpeg(args, timeoutMs = 120_000) {
   return new Promise((resolve, reject) => {
@@ -75,10 +76,19 @@ export async function makeSticker(o) {
     }
 
     const base = o.kind === 'video' ? crop : fit
-    for (const [fps, q] of [[12, 60], [10, 50], [10, 40], [8, 32], [8, 24], [6, 18]]) {
+    // tenta a melhor qualidade; se passar de 490 KB, pula direto para o degrau que deve caber (máquina pequena)
+    const ladder = [[12, 55], [10, 45], [10, 35], [8, 28], [8, 20], [6, 15], [5, 10], [4, 5]]
+    const LIMIT = 490 * 1024
+    for (let i = 0; i < ladder.length; i++) {
+      const [fps, q] = ladder[i]
       await ffmpeg(['-t', String(MAX_SECONDS), '-i', input, '-vf', `fps=${fps},${base}${text}`, '-an', '-c:v', 'libwebp', '-loop', '0',
-        '-quality', String(q), '-compression_level', '4', '-t', String(MAX_SECONDS), output], 240_000)
-      if ((await stat(output)).size <= 490 * 1024) break
+        '-quality', String(q), '-compression_level', '4', '-t', String(MAX_SECONDS), output], 300_000)
+      const size = (await stat(output)).size
+      if (size <= LIMIT) break
+      if (i === 0) {
+        const r = LIMIT / size
+        i = r > 0.7 ? 0 : r > 0.5 ? 1 : r > 0.35 ? 2 : r > 0.25 ? 3 : r > 0.18 ? 4 : 5
+      }
     }
     return { webp: await readFile(output), kind: 'animated' }
   })
