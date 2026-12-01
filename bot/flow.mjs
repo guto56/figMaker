@@ -221,14 +221,15 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         const st = s.media.sticker && !s.text
           ? { webp: s.media.sticker, kind: s.media.animated ? 'animated' : 'static' }
           : await makeSticker({ data: s.media.data, kind: s.media.type, ext: s.media.ext, text: s.text, textPosition: s.textPosition })
-        await sendSticker(sock, jid, { webp: st.webp, kind: st.kind, ogg: s.audio || null }, undefined)
+        const num = await sendSticker(sock, jid, { webp: st.webp, kind: st.kind, ogg: s.audio || null, alt: s.user }, undefined)
         log.log?.(`conversa: figurinha enviada (${st.kind}${s.audio ? `, com som ${s.audio.length} bytes` : ', sem som'})`)
         consume(s.user)
         track(s.user, 'made')
         ok = true
         const left = remaining(s.user)
         await say(sock, jid,
-          `✅ *Pronto!*\nPara guardar: toque e segure na figurinha → *Favoritar* ⭐${s.audio ? '\nPara ouvir: toque nela 🔊' : ''}\n\n` +
+          `✅ *Pronto!*${typeof num === 'number' ? ` Figurinha *#${num}*` : ''}\nPara guardar: toque e segure na figurinha → *Favoritar* ⭐${s.audio ? '\nPara ouvir: toque nela 🔊' : ''}\n` +
+          (typeof num === 'number' ? `Se um dia ela sumir ou ficar sem som, mande *#${num}* aqui.\n\n` : '\n') +
           (left === Infinity ? 'Quer outra? É só mandar outra foto ou vídeo.' : left > 0 ? `Hoje você ainda pode fazer ${left}. É só mandar outra foto ou vídeo.` : `Essas foram as ${DAILY_LIMIT} de hoje. Amanhã tem mais! No site é à vontade: ${SITE}`) +
           '\n\n_feito por Augusto Luiz_')
       } catch (e) {

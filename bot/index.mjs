@@ -24,6 +24,7 @@ import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
+import { cleanFigs, loadFig, nextNumber, storeFig } from './archive.mjs'
 import { attachAudio, oggSeconds, patchStickerDecoder, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
 
 const API = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
@@ -127,6 +128,9 @@ async function heartbeat() {
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }
 setInterval(heartbeat, 60_000).unref?.()
+// figurinhas numeradas com mais de 60 dias saem do disco
+cleanFigs()
+setInterval(cleanFigs, 24 * 3600 * 1000).unref?.()
 const handled = new Set()
 let failures = 0
 let lastFail = 0
@@ -170,10 +174,13 @@ async function retry(fn, tries = 3) {
   }
 }
 
+/** Envia a figurinha com número (Zapfig #230…) e guarda para reenvio; devolve o número. job.number = reenvio. */
 async function sendSticker(sock, jid, job, quoted) {
   const upload = { upload: sock.waUploadToServer }
+  const original = { webp: job.webp, ogg: job.ogg || null }
+  const n = job.number || nextNumber()
   // arquivo único a cada envio: a mesma foto não pode virar a mesma figurinha (celular reaproveita a antiga)
-  job = { ...job, webp: uniqueWebp(job.webp) }
+  job = { ...job, webp: uniqueWebp(job.webp, `Zapfig #${n}`) }
   const media = await retry(() => prepareWAMessageMedia({ sticker: job.webp, isAnimated: job.kind === 'animated' }, upload))
   media.stickerMessage.isAnimated = job.kind === 'animated'
   if (job.ogg) {
@@ -196,6 +203,8 @@ async function sendSticker(sock, jid, job, quoted) {
   const msg = generateWAMessageFromContent(jid, content, { userJid: sock.user?.id, quoted })
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id })
   remember(msg.key.id, msg.message)
+  if (!job.number) storeFig(n, { jid, alt: job.alt, kind: job.kind, ...original })
+  return n
 }
 
 // criar figurinha pela conversa (foto/vídeo → texto → som → figurinha)
@@ -241,6 +250,25 @@ async function handle(sock, m, live = true) {
   const alt = m.key.remoteJidAlt || m.key.participantAlt || ''
   if (isIgnored(jid) || (alt && isIgnored(alt))) return
   const text = m.message?.conversation || m.message?.extendedTextMessage?.text || ''
+  // "#230": manda de novo a figurinha numerada (quando o som some ou ela fica indisponível no celular)
+  const again = text.trim().match(/^#\s*(\d{3,7})$/)
+  if (again && live) {
+    const n = Number(again[1])
+    const fig = loadFig(n, jid, alt)
+    if (!fig) {
+      await sock.sendMessage(jid, { text: `Não achei a figurinha *#${n}* 🤔\nSó dá pra pedir de novo as suas, até 60 dias depois de feitas.` }, { quoted: m }).catch(() => {})
+      return
+    }
+    try {
+      await sendSticker(sock, jid, { ...fig, number: n }, m)
+      await sock.sendMessage(jid, { text: `Aqui está a *#${n}* de novo ✅\nPara guardar: toque e segure → *Favoritar* ⭐` }).catch(() => {})
+      console.log(`reenviada #${n}`)
+    } catch (e) {
+      console.error('falha ao reenviar', n, e?.message)
+      await sock.sendMessage(jid, { text: 'Não consegui mandar agora. Tente de novo em um minuto.' }, { quoted: m }).catch(() => {})
+    }
+    return
+  }
   const found = text.match(CODE)
   if (!found) {
     // pedidos que chegaram com o robô desligado: só os códigos do site são atendidos
@@ -258,7 +286,8 @@ async function handle(sock, m, live = true) {
       await sock.sendMessage(jid, { text: 'Esse código expirou ou já foi usado. Gere outro no site do Zapfig.' }, { quoted: m })
       return
     }
-    await sendSticker(sock, jid, job, m)
+    const n = await sendSticker(sock, jid, { ...job, alt }, m)
+    await sock.sendMessage(jid, { text: `Figurinha *#${n}* 🔢\nSe um dia o som sumir, mande *#${n}* aqui que eu mando de novo.` }).catch(() => {})
     await api(`/api/bot/send/${code}/done`, { method: 'POST' }).catch(() => {})
     track(m.key.remoteJidAlt || jid, 'code')
     console.log(`enviada ${code} (${job.kind}${job.ogg ? ', com som' : ''})`)
