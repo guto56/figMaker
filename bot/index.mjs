@@ -232,7 +232,15 @@ const memeAi = {
     if (!r.ok) throw new Error(d.error || 'busca indisponível')
     return (d.items || []).map((it) => ({ title: it.title, thumb: it.thumb || it.image, full: it.image }))
   },
+  // TikTok primeiro (vídeos com som e o áudio de cada um); se não achar, clipes e GIFs do KLIPY
+  async tiktok(q) {
+    const r = await api(`/api/media/tiktok?q=${encodeURIComponent(q)}`)
+    const d = await r.json().catch(() => ({}))
+    return d.items || []
+  },
   async videos(q) {
+    const tt = await memeAi.tiktok(q).catch(() => [])
+    if (tt.length) return tt.map((it) => ({ title: it.title, thumb: it.thumb, full: it.full, sound: true }))
     for (const type of ['clips', 'gifs']) {
       const r = await api(`/api/media/klipy?type=${type}&q=${encodeURIComponent(q)}`)
       const d = await r.json().catch(() => ({}))

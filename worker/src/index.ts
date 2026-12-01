@@ -61,7 +61,7 @@ function secure(res: Response): Response {
 
 const CANONICAL_HOST = 'zapfig.site'
 const UA = 'Mozilla/5.0 (compatible; Zapfig/1.0; +https://zapfig.site)'
-const PROXY_HOSTS = ['imgflip.com', 'klipy.com', 'klipy.co', 'myinstants.com', 'freesound.org']
+const PROXY_HOSTS = ['imgflip.com', 'klipy.com', 'klipy.co', 'myinstants.com', 'freesound.org', 'tikwm.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com', 'ibytedtos.com', 'byteoversea.com']
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -162,6 +162,73 @@ async function klipy(env: Env, url: URL) {
     .filter(Boolean)
   const hasNext = d?.data?.has_next ?? d?.has_next ?? items.length >= 24
   return json({ items, next: hasNext ? page + 1 : null }, 200, cacheHdr(300))
+}
+
+/* ---------------- TikTok (pelo tikwm): vídeos com som e o áudio de cada um ---------------- */
+type TikItem = { id: string; title: string; thumb: string; full: string; audio: string | null; audioTitle: string; duration: number }
+const TIKWM = 'https://www.tikwm.com'
+const absTik = (u?: string) => (!u ? '' : u.startsWith('http') ? u : `${TIKWM}${u.startsWith('/') ? '' : '/'}${u}`)
+function tikItem(v: any): TikItem | null {
+  const full = absTik(v?.play || v?.wmplay)
+  if (!full) return null
+  const dur = Number(v.duration || 0)
+  if (dur > 180 || Number(v.size || 0) > 30 * 1024 * 1024) return null
+  const audio = absTik(v.music_info?.play || v.music)
+  return {
+    id: `tt-${v.video_id || v.id}`,
+    title: String(v.title || '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'TikTok',
+    thumb: proxied(absTik(v.cover || v.origin_cover)),
+    full: proxied(full),
+    audio: audio ? proxied(audio) : null,
+    audioTitle: String(v.music_info?.title || '').slice(0, 80),
+    duration: dur,
+  }
+}
+/** Busca no TikTok; se a busca do tikwm estiver bloqueada, acha os links pelo Google (Serper) e abre cada um no tikwm. */
+async function tiktok(req: Request, env: Env, url: URL) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  const q = (url.searchParams.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  if (!q) return err('Escreva o que buscar.')
+  const items: TikItem[] = []
+  try {
+    const r = await fetch(`${TIKWM}/api/feed/search`, {
+      method: 'POST',
+      headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ keywords: q, count: '20', cursor: '0', HD: '0' }),
+      signal: AbortSignal.timeout(12_000),
+    })
+    const d: any = await r.json()
+    for (const v of d?.data?.videos ?? []) {
+      const it = tikItem(v)
+      if (it) items.push(it)
+    }
+  } catch {
+    /* busca bloqueada: tenta pelo Google */
+  }
+  // pelo Google gasta crédito do Serper: no máximo 300 buscas assim por dia
+  if (!items.length && env.SERPER_KEY && !(await limited(env, 'global:tiktok-serper', 300, 86_400_000))) {
+    try {
+      const r = await fetch('https://google.serper.dev/search', {
+        method: 'POST',
+        headers: { 'x-api-key': env.SERPER_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({ q: `${q} site:tiktok.com`, gl: 'br', hl: 'pt-br', num: 10 }),
+        signal: AbortSignal.timeout(12_000),
+      })
+      const d: any = await r.json()
+      const links = [...new Set((d.organic ?? []).map((o: any) => String(o.link || '')).filter((l: string) => /^https:\/\/(www\.)?tiktok\.com\/@[^/]+\/video\/\d+/.test(l)))].slice(0, 6) as string[]
+      for (const link of links) {
+        const rr = await fetch(`${TIKWM}/api/?url=${encodeURIComponent(link)}&hd=0`, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(10_000) }).catch(() => null)
+        const dd: any = rr ? await rr.json().catch(() => null) : null
+        const it = dd?.code === 0 ? tikItem({ ...dd.data, video_id: dd.data?.id }) : null
+        if (it) items.push(it)
+        await new Promise((res) => setTimeout(res, 1100)) // o tikwm grátis aceita 1 pedido por segundo
+      }
+    } catch (e) {
+      console.error('tiktok serper', (e as Error).message)
+    }
+  }
+  return json({ items }, 200, { 'cache-control': 'no-store' })
 }
 
 /* ---------------- sons: MyInstants e Freesound ---------------- */
@@ -1235,6 +1302,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/memes' || p === '/api/media/memes') return await imgflip()
   if (p === '/api/media/klipy') return await klipy(env, url)
   if (p === '/api/sounds/myinstants') return await myinstants(url)
+  if (p === '/api/media/tiktok') return await tiktok(req, env, url)
   if (p === '/api/sounds/freesound') return await freesound(env, url)
   if (p === '/api/proxy' || p === '/api/img') return await proxy(url, env)
   if (p.startsWith('/api/f/')) return await file(env, p.slice(7))

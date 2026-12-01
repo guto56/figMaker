@@ -203,13 +203,20 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
   /** Busca completa; se não achar, tenta só as primeiras palavras ("faustão errou feio" → "faustão errou"). */
   async function findSounds(q) {
+    // TikTok primeiro (o som dos vídeos), intercalado com os botões do MyInstants
+    const tt = memeAi?.tiktok ? (await memeAi.tiktok(q).catch(() => [])).filter((it) => it.audio).map((it) => ({ title: it.title, url: it.audio })) : []
     let found = await searchSounds(q).catch(() => [])
     for (const n of [3, 2, 1]) {
       if (found.length) break
       const shorter = q.split(/\s+/).slice(0, n).join(' ')
       if (shorter !== q) found = await searchSounds(shorter).catch(() => [])
     }
-    return found.slice(0, 30)
+    const mixed = []
+    for (let i = 0; i < Math.max(tt.length, found.length); i++) {
+      if (tt[i]) mixed.push(tt[i])
+      if (found[i]) mixed.push(found[i])
+    }
+    return mixed.slice(0, 30)
   }
 
   const SOUND_ASK = `🔊 *Digite o nome do som*\n_Ex.: faustão errou, bruh, tome, uepa, vine boom_`
