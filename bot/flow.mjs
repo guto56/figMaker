@@ -34,6 +34,8 @@ const OPT = {
   typeSound: '✍️ Digitar outro nome',
   moreSounds: '➡️ Mais 3 sons',
   resend: '🔁 Não tocou? Mandar de novo',
+  useAsIs: '⚡ Usar assim (vídeo + som dele)',
+  edit: '✏️ Editar (texto e som)',
   back: '⬅️ Voltar',
   useMine: '📷 Minha foto ou vídeo',
   findMedia: '🔎 Pesquisar imagem ou vídeo',
@@ -492,7 +494,17 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.text = null
     s.audio = null
     if (s.hasBg) return askBg(sock, s)
+    // vídeo com som: dá para usar do jeito que está, sem perguntar mais nada
+    if (s.media?.type === 'video' && !s.pending?.text && !s.pending?.sound && (await videoSound(s))) return askQuick(sock, s)
     return askText(sock, s)
+  }
+
+  async function askQuick(sock, s) {
+    s.stage = 'quick'
+    s.quick = true
+    s.text = null
+    s.audio = null
+    await ask(sock, s, '🎬 Vídeo com som!\nComo você quer a figurinha?', [OPT.useAsIs, OPT.edit])
   }
 
   async function askBg(sock, s) {
@@ -522,10 +534,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await ask(sock, s, prefix + stepTitle(s, 'text', 'Texto') + '\n\nQuer colocar texto?', opts)
   }
   // dá para voltar da etapa do texto: para o fundo (foto), para a escolha do meme ou para os resultados da busca
-  const canGoBack = (s) => !!(s.hasBg || s.aiOptions || s.findItems)
+  const canGoBack = (s) => !!(s.hasBg || s.aiOptions || s.findItems || s.quick)
   function backFromText(sock, s) {
     if (s.aiOptions) return askMemeOptions(sock, s)
     if (s.hasBg) return askBg(sock, s)
+    if (s.quick) return askQuick(sock, s)
     if (s.findItems) return askFindPick(sock, s)
     return askText(sock, s)
   }
@@ -697,7 +710,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       if (s.aiOptions) return askMemeOptions(sock, s)
       return say(sock, s.jid, '👆 Toque em uma opção da enquete acima.')
     }
-    if (['bg-choice', 'cut-confirm', 'meme-ai-pick', 'draw-confirm', 'meme-idea', 'draw-idea', 'media-switch', 'find-type', 'find-input', 'find-pick'].includes(s.stage)) {
+    if (['bg-choice', 'cut-confirm', 'meme-ai-pick', 'draw-confirm', 'meme-idea', 'draw-idea', 'media-switch', 'find-type', 'find-input', 'find-pick', 'quick'].includes(s.stage)) {
       // ainda não chegou na parte do texto ou do som: só guarda e lembra a etapa
       if (p.text || p.sound || p.videoSound || p.noSound) return say(sock, s.jid, '👍 Anotado! Primeiro, toque em uma opção da enquete acima 👆')
       return
@@ -903,7 +916,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         return say(sock, s.jid, '⚠️ Esse arquivo não abriu. Escolha outro.')
       }
     }
-    Object.assign(s, { media, origMedia: media, hasBg: media.type === 'image' && cutoutAvailable(), steps: null, videoAudio: undefined, text: null, audio: null })
+    Object.assign(s, { media, origMedia: media, hasBg: media.type === 'image' && cutoutAvailable(), steps: null, videoAudio: undefined, text: null, audio: null, quick: false })
     return begin(sock, s)
   }
 
@@ -938,7 +951,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   const AUDIO_ASK = `🎤 *Mande o som*\n\n• Grave um áudio segurando o microfone\n• Ou envie um áudio, música ou vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
-  const POLL_STAGES = ['sound-pick', 'text-where', 'find-type', 'find-pick', 'start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'media-switch', 'pay-choice']
+  const POLL_STAGES = ['quick', 'sound-pick', 'text-where', 'find-type', 'find-pick', 'start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'media-switch', 'pay-choice']
 
   /** Texto digitado direto na etapa do texto: uma linha vai embaixo (ou em cima, se escolheu); duas linhas, em cima e embaixo. */
   function typedText(s, t) {
@@ -1010,6 +1023,15 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         }
         s.stage = 'draw-idea'
         return say(sock, jid, `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
+
+      case 'quick':
+        if (!a) return
+        if (a === OPT.useAsIs) {
+          s.text = null
+          s.audio = await videoSound(s)
+          return generate(sock, s)
+        }
+        return askText(sock, s)
 
       case 'find-type':
         if (!a) return
