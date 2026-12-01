@@ -1,9 +1,10 @@
 // Conversa para criar figurinha direto no WhatsApp:
-// foto/vídeo/GIF → texto? → som? (meu áudio ou som de meme, com prévia) → figurinha.
+// foto/vídeo/GIF → texto? (digitado direto) → som? (meu áudio ou som de meme digitado, com prévia) → figurinha.
+// No limite do dia: continuar no site (grátis) ou Pix de centavos para ficar sem limite.
 // As escolhas são feitas tocando em enquetes; responder com o número ou o texto da opção também vale.
 import { downloadMediaMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
 import sharp from 'sharp'
-import { DAILY_LIMIT, consume, remaining } from './limits.mjs'
+import { DAILY_LIMIT, consume, paidUntil, remaining, setPaid } from './limits.mjs'
 import { cutoutAvailable, removeBackground } from './cutout.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
@@ -13,36 +14,27 @@ const SITE = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, ''
 const SESSION_MS = 10 * 60 * 1000
 const MAX_MEDIA = 25 * 1024 * 1024
 
-const MEME_SOUNDS = [
-  ['😱 FAAAH', 'FAAAH'],
-  ['😐 Bruh', 'bruh'],
-  ['😂 Risada do Kiko', 'A risada do kiko'],
-  ['💥 Vine boom', 'vine boom'],
-]
 const OPT = {
   keepBg: '🖼️ Manter a foto',
   cutBg: '✂️ Tirar o fundo',
   cutOk: '✅ Ficou bom',
   cutUndo: '↩️ Usar a foto inteira',
   noText: '➡️ Sem texto',
-  textBottom: '⬇️ Texto embaixo',
-  textTop: '⬆️ Texto em cima',
+  textTop: '⬆️ Quero o texto em cima',
   textBoth: '↕️ Em cima e embaixo',
   noSound: '🔇 Sem som',
-  myAudio: '🎤 Outro áudio',
+  myAudio: '🎤 Gravar meu áudio',
   videoSound: '🎬 Som do vídeo',
   memeSound: '🔊 Som de meme',
   ok: '✅ Sim, gerar figurinha',
-  otherAudio: '🔁 Mandar outro',
-  searchSound: '🔎 Buscar outro',
-  otherSound: '🔁 Outro som',
-  searchAgain: '🔎 Buscar de novo',
+  otherAudio: '🔁 Gravar outro',
+  nextSound: '🔁 Outro parecido',
+  typeSound: '✍️ Digitar outro nome',
   back: '⬅️ Voltar',
   useMine: '📷 Minha foto ou vídeo',
   aiMeme: '😂 Meme com IA',
   aiDraw: '🎨 Desenhar com IA',
   moreIdeas: '🔁 Outras opções',
-  writeMine: '✍️ Escrever o meu',
   newIdea: '✍️ Mudar a ideia',
   drawAgain: '🔁 Desenhar de novo',
   useDrawing: '✅ Usar essa imagem',
@@ -51,7 +43,14 @@ const OPT = {
   useNew: '🆕 Usar a nova',
   useNewSound: '🔊 Só o som dela',
   keepOld: '↩️ Continuar a anterior',
+  paySite: '🌐 Continuar no site (grátis)',
+  payDay: '⚡ 1 dia sem limite · R$ 0,05',
+  payWeek: '📅 7 dias sem limite · R$ 0,25',
+  payMonth: '🗓️ 30 dias sem limite · R$ 0,99',
 }
+const PAY_PLAN = { [OPT.payDay]: 'day', [OPT.payWeek]: 'week', [OPT.payMonth]: 'month' }
+const PAID_WORDS = /\b(paguei|pago|ja paguei|já paguei|fiz o pix|fiz pix|mandei o pix|transferi|comprovante|caiu|pagamento)\b/i
+const PAY_WORDS = /^(pix|pagar|ilimitado|sem limite|liberar|assinar|quero mais|mais figurinhas?)$/
 
 const sessions = new Map()
 const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N} ]/gu, '').trim().toLowerCase()
@@ -126,7 +125,7 @@ async function download(sock, m) {
 let queue = Promise.resolve()
 let waiting = 0
 
-export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null, memeAi = null, agent = null }) {
+export function createFlow({ sendSticker, log = console, fetchMedia = download, ai = null, memeAi = null, agent = null, pix = null }) {
   // IA para quando a pessoa foge do roteiro: no máximo 15 respostas por pessoa por hora
   const aiUse = new Map()
   async function askAi(user, stage, text) {
@@ -177,6 +176,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (!t || !s.options) return null
     const n = Number(t)
     if (Number.isInteger(n) && n >= 1 && n <= s.options.length) return s.options[n - 1]
+    // na etapa do texto, o que a pessoa digita é o texto da figurinha: só vale a opção escrita inteira
+    if (['text-choice', 'meme-text'].includes(s.stage)) return s.options.find((o) => norm(o) === t || (t.length >= 5 && norm(o).endsWith(t))) ?? null
     return s.options.find((o) => norm(o) === t || norm(o).includes(t)) ?? null
   }
 
@@ -192,6 +193,41 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     return toStickerAudio(Buffer.from(await r.arrayBuffer()), 'mp3', STICKER_AUDIO_MAX)
   }
 
+  /** Busca completa; se não achar, tenta só as primeiras palavras ("faustão errou feio" → "faustão errou"). */
+  async function findSounds(q) {
+    let found = await searchSounds(q).catch(() => [])
+    for (const n of [3, 2, 1]) {
+      if (found.length) break
+      const shorter = q.split(/\s+/).slice(0, n).join(' ')
+      if (shorter !== q) found = await searchSounds(shorter).catch(() => [])
+    }
+    return found.slice(0, 10)
+  }
+
+  const SOUND_ASK = `🔊 *Digite o nome do som*\n_Ex.: faustão errou, bruh, tome, uepa, vine boom_`
+
+  /** Busca o que a pessoa digitou e já toca o primeiro resultado. */
+  async function soundResults(sock, s, q) {
+    s.query = q.slice(0, 60)
+    s.found = await findSounds(s.query)
+    s.foundIdx = 0
+    return playFound(sock, s)
+  }
+
+  /** Toca o resultado atual da busca (se não carregar, tenta o próximo). */
+  async function playFound(sock, s) {
+    while (s.found?.length && s.foundIdx < s.found.length) {
+      const item = s.found[s.foundIdx]
+      try {
+        return await previewAndConfirm(sock, s, await loadSound(item), item.title, 'meme')
+      } catch {
+        s.foundIdx++
+      }
+    }
+    s.stage = 'search-input'
+    return say(sock, s.jid, s.foundIdx ? `🔎 Acabaram os sons parecidos com "${s.query}".\n${SOUND_ASK}${BACK_HINT}` : `🔎 Não achei som com esse nome.\n${SOUND_ASK}${BACK_HINT}`)
+  }
+
   async function previewAndConfirm(sock, s, ogg, title, kind) {
     s.audio = ogg
     s.soundKind = kind
@@ -202,11 +238,125 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return generate(sock, s)
     }
     s.stage = 'sound-confirm'
-    const q = kind === 'mine' ? '👆 Ouça a prévia acima\nUsar esse som?' : `👆 Ouça a prévia acima\nUsar "${title.slice(0, 60)}"?`
-    await ask(sock, s, q, [OPT.ok, kind === 'mine' ? OPT.otherAudio : OPT.otherSound, OPT.noSound, OPT.back], '')
+    const q = kind === 'mine' ? '👆 Ouça o som acima\nUsar esse?' : `👆 Ouça o som acima: "${title.slice(0, 50)}"\nUsar esse?`
+    const opts = kind === 'mine' ? [OPT.ok, OPT.otherAudio, OPT.back] : [OPT.ok, OPT.nextSound, OPT.typeSound, OPT.back]
+    await ask(sock, s, q, opts, '')
   }
 
   const lastMedia = new Map() // pessoa → foto/vídeo da última figurinha (para refazer)
+
+  /* ---------- limite do dia e Pix ---------- */
+  const payments = new Map() // pessoa → cobrança Pix aberta { id, jid, plan, expiresAt, timer, resume }
+  const brDate = (ms) => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às')
+
+  /** Acabou o limite: continuar no site (grátis) ou Pix para ficar sem limite. */
+  async function limitReached(sock, user, jid, quoted, resumeMedia) {
+    if (!pix) return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/criar`, quoted)
+    // já tem um Pix aberto: lembra em vez de oferecer de novo
+    const open = payments.get(user)
+    if (open) {
+      if (resumeMedia) open.resume = resumeMedia
+      return say(sock, open.jid, '💠 Seu Pix ainda está aberto 👆\nCopie o código que mandei acima e pague no app do banco.\nAssim que cair, eu te aviso aqui e já faço a sua figurinha ✅')
+    }
+    const old = sessions.get(user)
+    if (old) end(old)
+    const s = { user, jid, stage: 'pay-choice', resumeMedia }
+    sessions.set(user, s)
+    touch(s)
+    await ask(sock, s, `🚫 Suas ${DAILY_LIMIT} figurinhas grátis de hoje acabaram.\n\nQuer continuar agora? 👇`, [OPT.paySite, OPT.payDay, OPT.payWeek, OPT.payMonth])
+  }
+
+  /** Oferece os planos mesmo sem ter chegado no limite ("pix", "ilimitado"). */
+  async function offerPix(sock, user, jid) {
+    if (!pix) return say(sock, jid, `No site é grátis e sem limite: ${SITE}/criar`)
+    const until = paidUntil(user)
+    if (until) return say(sock, jid, `✅ Você já está *sem limite* até *${brDate(until)}*.\nSe pagar de novo, o tempo é somado.`).then(() => offerPlans(sock, user, jid))
+    return offerPlans(sock, user, jid)
+  }
+  async function offerPlans(sock, user, jid) {
+    const old = sessions.get(user)
+    if (old) end(old)
+    const s = { user, jid, stage: 'pay-choice' }
+    sessions.set(user, s)
+    touch(s)
+    await ask(sock, s, '⚡ *Figurinhas sem limite no WhatsApp*\nEscolha 👇', [OPT.payDay, OPT.payWeek, OPT.payMonth, OPT.paySite])
+  }
+
+  /** Gera o Pix (QR + código copia e cola) e fica conferindo até pagar. */
+  async function startPix(sock, user, jid, plan, resume) {
+    await say(sock, jid, '💠 Gerando o seu Pix…')
+    let rec
+    try {
+      rec = await pix.create(user, plan)
+    } catch (e) {
+      log.error?.('pix', e?.message)
+      return say(sock, jid, `⚠️ Não consegui gerar o Pix agora. Tente de novo em alguns minutos.\nOu use o site, que é grátis: ${SITE}/criar`)
+    }
+    const price = `R$ ${Number(rec.amount).toFixed(2).replace('.', ',')}`
+    const caption = `💠 *Pix de ${price}* · ${rec.label}\n\n` +
+      '1️⃣ Toque e segure no código da próxima mensagem → *Copiar*\n' +
+      '2️⃣ No app do banco: *Pix → Pix Copia e Cola*\n' +
+      '3️⃣ Cole e pague\n\n' +
+      'Ou leia este QR Code com outro celular.\n' +
+      '✅ Assim que cair, eu te aviso aqui sozinho. O código vale 30 minutos.'
+    if (rec.qrBase64) await sock.sendMessage(jid, { image: Buffer.from(rec.qrBase64, 'base64'), caption }).catch(() => say(sock, jid, caption))
+    else await say(sock, jid, caption)
+    await sock.sendMessage(jid, { text: rec.qr })
+    watchPayment(sock, user, jid, rec, resume)
+  }
+
+  function watchPayment(sock, user, jid, rec, resume) {
+    const prev = payments.get(user)
+    if (prev) clearInterval(prev.timer)
+    const pay = { id: rec.id, jid, plan: rec.plan, expiresAt: rec.expiresAt, resume, checking: false }
+    pay.timer = setInterval(() => pollPayment(sock, user, pay).catch(() => {}), 5000)
+    pay.timer.unref?.()
+    payments.set(user, pay)
+  }
+
+  /** Confere no site (que confere no Mercado Pago). Só libera com pagamento aprovado de verdade. */
+  async function pollPayment(sock, user, pay) {
+    if (pay.checking || payments.get(user) !== pay) return null
+    pay.checking = true
+    try {
+      const st = await pix.status(pay.id)
+      if (st?.status === 'approved' && st.until) {
+        clearInterval(pay.timer)
+        payments.delete(user)
+        setPaid({ [String(st.user || user).split('@')[0]]: st.until })
+        log.log?.(`pix aprovado ${pay.id} (${pay.plan})`)
+        await say(sock, pay.jid, `✅ *Pagamento confirmado!* Obrigado 💚\n\nVocê está *sem limite* até *${brDate(st.until)}* 🎉`)
+        if (pay.resume) return startWithMedia(sock, pay.resume.m, user, pay.jid, pay.resume.media)
+        await say(sock, pay.jid, '📷 Mande uma foto, vídeo ou GIF para fazer a figurinha.')
+        return st
+      }
+      if (['rejected', 'cancelled', 'expired'].includes(st?.status) || Date.now() > pay.expiresAt + 10 * 60_000) {
+        clearInterval(pay.timer)
+        payments.delete(user)
+        await say(sock, pay.jid, '⏰ O Pix venceu sem pagamento.\nSe quiser, mande *pix* para gerar outro.')
+      }
+      return st
+    } finally {
+      pay.checking = false
+    }
+  }
+
+  /** "Paguei" ou comprovante: confere na hora; nunca libera sem a confirmação do banco. */
+  async function checkPaidNow(sock, user, jid, proof = false) {
+    const pay = payments.get(user)
+    if (!pay) {
+      if (paidUntil(user)) return say(sock, jid, `✅ Você já está sem limite até *${brDate(paidUntil(user))}*. Mande uma foto ou vídeo!`)
+      return say(sock, jid, 'Não encontrei nenhum Pix aberto para você 🤔\nSe quiser ficar sem limite, mande *pix*.')
+    }
+    const now = Date.now()
+    if (now - (pay.lastAsk || 0) < 8000) return
+    pay.lastAsk = now
+    const st = await pollPayment(sock, user, pay).catch(() => null)
+    if (st?.status === 'approved') return
+    return say(sock, jid,
+      (proof ? '📄 Comprovante não libera sozinho: eu confiro direto com o banco.\n\n' : '') +
+      '🔎 Ainda não recebi a confirmação do Pix.\nAssim que cair, eu te aviso aqui sozinho (pode levar alguns segundos).\n\nSe ainda não pagou, use o código que mandei acima 👆')
+  }
 
   async function generate(sock, s) {
     s.stage = 'generating'
@@ -227,10 +377,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         track(s.user, 'made')
         ok = true
         const left = remaining(s.user)
+        const numbered = typeof num === 'number'
         await say(sock, jid,
-          `✅ *Pronto!*${typeof num === 'number' ? ` Figurinha *#${num}*` : ''}\nPara guardar: toque e segure na figurinha → *Favoritar* ⭐${s.audio ? '\nPara ouvir: toque nela 🔊' : ''}\n` +
-          (typeof num === 'number' ? `Se um dia ela sumir ou ficar sem som, mande *#${num}* aqui.\n\n` : '\n') +
-          (left === Infinity ? 'Quer outra? É só mandar outra foto ou vídeo.' : left > 0 ? `Hoje você ainda pode fazer ${left}. É só mandar outra foto ou vídeo.` : `Essas foram as ${DAILY_LIMIT} de hoje. Amanhã tem mais! No site é à vontade: ${SITE}`) +
+          `✅ *Pronto!*${numbered ? ` Figurinha *#${num}*` : ''}\n\n⭐ Para guardar: toque e segure → *Favoritar*${s.audio ? '\n🔊 Para ouvir: toque nela' : ''}` +
+          (numbered ? `\n🔁 Sumiu ou ficou sem som? Mande *#${num}*` : '') + '\n\n' +
+          (left === Infinity ? '📷 Quer outra? Mande outra foto ou vídeo.' : left > 0 ? `📷 Quer outra? Mande outra foto ou vídeo (faltam ${left} hoje).` : `Essas foram as ${DAILY_LIMIT} grátis de hoje.${pix ? '\nPara fazer mais agora, mande *pix* (a partir de 5 centavos) ou use o site grátis: ' + SITE : ' Amanhã tem mais! No site é à vontade: ' + SITE}`) +
           '\n\n_feito por Augusto Luiz_')
       } catch (e) {
         log.error?.('falha ao gerar', e?.message)
@@ -245,10 +396,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
   async function startWithMedia(sock, m, user, jid, media) {
-    if (remaining(user) <= 0) {
-      await say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}`, m)
-      return
-    }
+    if (remaining(user) <= 0) return limitReached(sock, user, jid, m, { m, media })
     if (media.size > MAX_MEDIA) {
       await say(sock, jid, '📦 Arquivo grande demais. Mande foto ou vídeo de até 25 MB.', m)
       return
@@ -324,9 +472,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     }
     s.stage = 'text-choice'
     s.text = null
-    const opts = [OPT.noText, OPT.textBottom, OPT.textTop, OPT.textBoth]
+    s.textPosition = 'bottom'
+    const opts = [OPT.noText, OPT.textTop, OPT.textBoth]
     if (s.hasBg) opts.push(OPT.back)
-    await ask(sock, s, prefix + stepTitle(s, 'text', 'Texto na figurinha'), opts)
+    await ask(sock, s, prefix + stepTitle(s, 'text', 'Texto na figurinha') + '\n\n✍️ *Digite o texto* (vai embaixo)\nou toque em uma opção 👇', opts, '')
   }
 
   /** Som do próprio vídeo que a pessoa mandou (primeiros segundos, iguais aos da figurinha). */
@@ -352,50 +501,13 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (p.sound) {
       const q = p.sound
       delete p.sound
-      // busca completa; se não achar, tenta só as primeiras palavras ("lula agora em 2027…" → "lula")
-      let found = await searchSounds(q).catch(() => [])
-      for (const n of [3, 2, 1]) {
-        if (found.length) break
-        const shorter = q.split(/\s+/).slice(0, n).join(' ')
-        if (shorter !== q) found = await searchSounds(shorter).catch(() => [])
-      }
-      const top = found[0]
-      if (top) {
-        try {
-          return await previewAndConfirm(sock, s, await loadSound(top), top.title, 'meme')
-        } catch {
-          /* som não carregou: mostra a lista */
-        }
-      }
       return soundResults(sock, s, q)
     }
     if (s.audio) return previewAndConfirm(sock, s, s.audio, 'som do vídeo', 'mine')
     s.stage = 'sound-choice'
-    const opts = [OPT.noSound, OPT.myAudio, OPT.memeSound, OPT.back]
+    const opts = [OPT.memeSound, OPT.myAudio, OPT.noSound, OPT.back]
     if (await videoSound(s)) opts.unshift(OPT.videoSound)
     await ask(sock, s, stepTitle(s, 'sound', 'Som da figurinha'), opts)
-  }
-
-  async function askMeme(sock, s) {
-    s.stage = 'meme-pick'
-    s.audio = null
-    await ask(sock, s, 'Escolha um som (você ouve antes)', [...MEME_SOUNDS.map(([l]) => l), OPT.searchSound, OPT.noSound, OPT.back], '')
-  }
-
-  async function soundResults(sock, s, q) {
-    const items = (await searchSounds(q).catch(() => [])).slice(0, 8)
-    if (!items.length) {
-      s.stage = 'search-input'
-      return say(sock, s.jid, `🔎 Não achei nenhum som com esse nome. Tente outra palavra.${BACK_HINT}`)
-    }
-    s.candidates = {}
-    const labels = items.map((it, i) => {
-      const label = `${i + 1}. ${it.title}`.slice(0, 80)
-      s.candidates[label] = it
-      return label
-    })
-    s.stage = 'search-pick'
-    return ask(sock, s, `Resultados para "${q.slice(0, 30)}"`, [...labels, OPT.searchAgain, OPT.noSound, OPT.back])
   }
 
   /* ---------- conversa com IA: o que a pessoa escreve vira ações ---------- */
@@ -439,7 +551,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // já viu o menu e continua descrevendo o que quer: em vez de mandar o menu de novo, faz o meme com o que escreveu
     const sawMenu = s && !s.media && ['start-menu', 'meme-idea'].includes(s.stage)
     if (sawMenu && !real.some((a) => ['meme', 'draw', 'cancel'].includes(a.type)) && norm(text).split(/\s+/).length >= 2) {
-      if (remaining(user) <= 0) return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
+      if (remaining(user) <= 0) return limitReached(sock, user, jid)
       end(s)
       s = { user, jid, stage: 'starting', pending: {} }
       sessions.set(user, s)
@@ -458,7 +570,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // começa algo novo (meme ou desenho): sessão nova com o resto como pendência
     const first = real.findIndex((a) => a.type === 'meme' || a.type === 'draw')
     if (first >= 0) {
-      if (remaining(user) <= 0) return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
+      if (remaining(user) <= 0) return limitReached(sock, user, jid)
       if (s) end(s)
       s = { user, jid, stage: 'starting', pending: {} }
       sessions.set(user, s)
@@ -603,10 +715,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   async function askMemeText(sock, s) {
     s.stage = 'meme-text'
     s.text = null
+    s.textPosition = 'bottom'
     const opts = [OPT.noText]
     if (s.suggest) opts.push(`💡 ${[s.suggest.top, s.suggest.bottom].filter(Boolean).join(' / ')}`.slice(0, 95))
-    opts.push(OPT.writeMine, OPT.back)
-    await ask(sock, s, stepTitle(s, 'text', 'Texto na figurinha'), opts)
+    opts.push(OPT.back)
+    await ask(sock, s, stepTitle(s, 'text', 'Texto na figurinha') + `\n\n✍️ *Digite o seu texto*\nou toque em uma opção 👇${s.suggest ? ' (💡 = sugestão)' : ''}`, opts, '')
   }
 
   /** Prévia do meme com o texto escolhido (GIF: primeiro quadro). */
@@ -661,7 +774,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // com a IA ligada, pedido com detalhes ("meme do gato com som do faustão") vai para ela, que separa as partes
     if (agent && (t.split(/\s+/).length > 4 || /\b(som|audio|texto|escrit|escreve|frase|legenda|fundo|vine|risada)/.test(t))) return false
     if (remaining(user) <= 0) {
-      await say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`, m)
+      await limitReached(sock, user, jid, m)
       return true
     }
     const old = sessions.get(user)
@@ -681,7 +794,21 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   const AUDIO_ASK = `🎤 *Mande o áudio*\n\n• Grave segurando o microfone\n• Ou envie um vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
-  const POLL_STAGES = ['meme-text', 'start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'meme-pick', 'search-pick', 'media-switch']
+  const POLL_STAGES = ['meme-text', 'start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'media-switch', 'pay-choice']
+
+  /** Texto digitado direto na etapa do texto: uma linha vai embaixo (ou em cima, se escolheu); duas linhas, em cima e embaixo. */
+  function typedText(s, t) {
+    const lines = t.split(/\r?\n/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    if (lines.length >= 2) {
+      s.text = `${lines[0].slice(0, 40)}\n${lines.slice(1).join(' ').slice(0, 40)}`
+      s.textPosition = 'both'
+    } else {
+      s.text = (lines[0] || '').slice(0, 40)
+      if (s.textPosition !== 'top') s.textPosition = 'bottom'
+    }
+  }
+  // parece texto para a figurinha (e não pergunta ou pedido para a IA)
+  const looksLikeCaption = (t) => t.length <= 80 && !t.includes('?') && !/^(voltar|cancelar|sair|parar|ajuda)$/i.test(t.trim()) && !/\b(tira|tirar|remove|som|audio|áudio|fundo|gera|gerar|manda|mande)\b/i.test(t)
 
   async function step(sock, s, m, vote) {
     touch(s)
@@ -690,6 +817,14 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // escreveu em vez de tocar na enquete (pergunta, dúvida): a IA ajuda e lembra a etapa
     const typed = !vote && textOf(m).trim()
     const aiStage = () => `${(s.question || '').replace(/\n/g, ' ')} (enquete com: ${(s.options || []).join(' | ')})`
+    // na etapa do texto, o que a pessoa digita é o texto da figurinha
+    if (typed && !a && ['text-choice', 'meme-text'].includes(s.stage) && looksLikeCaption(typed)) {
+      typedText(s, typed)
+      if (s.aiOptions) await sendMemePreview(sock, s)
+      return askSound(sock, s)
+    }
+    // pagamento: "paguei" é conferido no banco, nunca aceito pela palavra
+    if (typed && !a && s.stage === 'pay-choice' && PAID_WORDS.test(typed)) return checkPaidNow(sock, s.user, jid)
     if (typed && !a && POLL_STAGES.includes(s.stage)) return runAgent(sock, m, s.user, jid, typed)
     if (typed && s.stage === 'audio-input' && !isBack(m) && !/v[ií]deo/i.test(typed)) return runAgent(sock, m, s.user, jid, typed)
 
@@ -701,9 +836,13 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           return say(sock, jid, '📷 Mande a foto, vídeo ou GIF.')
         }
         const last = lastMedia.get(s.user)
-        if (!last || remaining(s.user) <= 0) {
+        if (remaining(s.user) <= 0) {
           end(s)
-          return say(sock, jid, remaining(s.user) <= 0 ? `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}` : '⏰ Essa já expirou. Mande a foto ou vídeo de novo.')
+          return limitReached(sock, s.user, jid)
+        }
+        if (!last) {
+          end(s)
+          return say(sock, jid, '⏰ Essa já expirou. Mande a foto ou vídeo de novo.')
         }
         Object.assign(s, { media: last.media, origMedia: last.media, hasBg: last.hasBg, steps: null })
         return begin(sock, s)
@@ -717,7 +856,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         }
         if (remaining(s.user) <= 0) {
           end(s)
-          return say(sock, jid, `🚫 Suas ${DAILY_LIMIT} figurinhas de hoje acabaram. Amanhã tem mais!\nNo site é à vontade: ${SITE}/memes`)
+          return limitReached(sock, s.user, jid)
         }
         s.fromMenu = true
         if (a === OPT.aiMeme) {
@@ -789,7 +928,6 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       case 'meme-text': {
         if (!a) return
         if (a === OPT.back) return askMemeOptions(sock, s)
-        if (a === OPT.writeMine) return askText(sock, s)
         if (a !== OPT.noText && s.suggest) {
           applyText(s, s.suggest)
           await sendMemePreview(sock, s)
@@ -841,7 +979,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         }
         await sock.sendMessage(jid, { image: s.media.data }).catch(() => {})
         s.stage = 'cut-confirm'
-        return ask(sock, s, '👆 Ficou assim. Está bom?', [OPT.cutOk, OPT.cutUndo, OPT.back], '')
+        return ask(sock, s, '👆 Ficou assim. Está bom?', [OPT.cutOk, OPT.cutUndo], '')
       }
 
       case 'cut-confirm':
@@ -854,12 +992,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (!a) return
         if (a === OPT.back) return askBg(sock, s)
         if (a === OPT.noText) return askSound(sock, s)
-        s.textPosition = a === OPT.textTop ? 'top' : a === OPT.textBoth ? 'both' : 'bottom'
+        s.textPosition = a === OPT.textTop ? 'top' : 'both'
         s.stage = 'text-input'
         s.topLine = null
         return say(sock, jid, s.textPosition === 'both'
           ? `✍️ Digite o texto de *cima* e envie${BACK_HINT}`
-          : `✍️ Digite o texto e envie (até 40 letras)${BACK_HINT}`)
+          : `✍️ Digite o texto de *cima* e envie (até 40 letras)${BACK_HINT}`)
 
       case 'text-input': {
         if (vote) return
@@ -902,7 +1040,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           s.stage = 'audio-input'
           return say(sock, jid, AUDIO_ASK)
         }
-        return askMeme(sock, s)
+        s.stage = 'search-input'
+        return say(sock, jid, `${SOUND_ASK}${BACK_HINT}`)
 
       case 'audio-input': {
         if (isBack(m)) return askSound(sock, s)
@@ -936,7 +1075,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
             return
           }
           // já estava na parte do som: mostra a prévia agora; senão guarda e usa quando chegar lá
-          if (['sound-choice', 'audio-input', 'sound-confirm', 'meme-pick', 'search-input', 'search-pick'].includes(s.stage)) {
+          if (['sound-choice', 'audio-input', 'sound-confirm', 'search-input'].includes(s.stage)) {
             return previewAndConfirm(sock, s, ogg, 'som do vídeo', 'mine')
           }
           s.audio = ogg
@@ -948,10 +1087,6 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       case 'sound-confirm':
         if (!a) return
         if (a === OPT.ok) return generate(sock, s)
-        if (a === OPT.noSound) {
-          s.audio = null
-          return generate(sock, s)
-        }
         if (a === OPT.back) {
           s.audio = null
           return askSound(sock, s)
@@ -961,37 +1096,29 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           s.stage = 'audio-input'
           return say(sock, jid, AUDIO_ASK)
         }
-        return askMeme(sock, s)
-
-      case 'meme-pick':
-      case 'search-pick': {
-        if (!a) return
-        if (a === OPT.back) return s.stage === 'search-pick' ? askMeme(sock, s) : askSound(sock, s)
-        if (a === OPT.searchSound || a === OPT.searchAgain) {
-          s.stage = 'search-input'
-          return say(sock, jid, `🔎 Digite o nome do som\n_Ex.: faustão errou, tome, uepa_${BACK_HINT}`)
+        s.audio = null
+        if (a === OPT.nextSound) {
+          s.foundIdx = (s.foundIdx || 0) + 1
+          return playFound(sock, s)
         }
-        if (a === OPT.noSound) {
-          s.audio = null
-          return generate(sock, s)
-        }
-        const item = s.stage === 'meme-pick'
-          ? (await searchSounds(MEME_SOUNDS.find(([label]) => label === a)?.[1] || a))[0]
-          : s.candidates?.[a]
-        if (!item) return say(sock, jid, '⚠️ Não achei esse som agora. Escolha outro.')
-        try {
-          return previewAndConfirm(sock, s, await loadSound(item), item.title, 'meme')
-        } catch {
-          return say(sock, jid, '⚠️ Esse som não carregou. Escolha outro.')
-        }
-      }
+        s.stage = 'search-input'
+        return say(sock, jid, `${SOUND_ASK}${BACK_HINT}`)
 
       case 'search-input': {
         if (vote) return
-        if (isBack(m)) return askMeme(sock, s)
+        if (isBack(m)) return askSound(sock, s)
         const q = textOf(m).trim()
         if (!q) return
         return soundResults(sock, s, q)
+      }
+
+      case 'pay-choice': {
+        if (!a) return
+        end(s)
+        if (a === OPT.paySite) return say(sock, jid, `🌐 No site é grátis e sem limite:\n${SITE}/criar\n\nLá você faz a figurinha e ela chega aqui no WhatsApp.`)
+        const plan = PAY_PLAN[a]
+        if (plan) return startPix(sock, s.user, jid, plan, s.resumeMedia)
+        return
       }
     }
   }
@@ -1043,7 +1170,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     } else if (has(t, ['lista', 'galeria', 'todas', 'catalogo', 'pacote'])) {
       text = `😂 *Memes com IA*\n• Escreva *meme* e a situação (ex.: _meme segunda-feira_)\n• Ou *desenhe* e a cena (ex.: _desenhe um gato tomando café_)\n\nNo site tem também os memes famosos: ${SITE}/memes`
     } else if (has(t, ['limite', 'quantas', 'restam', 'sobrou'])) {
-      text = `${quota}\nNo site é à vontade: ${SITE}/criar`
+      text = `${quota}\nNo site é à vontade: ${SITE}/criar${pix ? '\nPara ficar sem limite aqui, mande *pix*.' : ''}`
     } else if (has(t, ['site', 'link'])) {
       text = `🌐 ${SITE}\n\nCriar: ${SITE}/criar\nMemes com IA: ${SITE}/memes`
     } else if (has(t, ['obrigad', 'valeu', 'vlw', 'top', 'show', 'kkk', 'haha'])) {
@@ -1089,6 +1216,20 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const c = unwrap(m.message)
     if (c.reactionMessage || c.protocolMessage || c.pollUpdateMessage) return true // ignora reações e avisos do sistema
     const media = mediaOf(m)
+    // Pix aberto: "paguei" ou foto/print do comprovante só fazem conferir no banco
+    const typedNow = textOf(m).trim()
+    if (payments.has(user) && typedNow && PAID_WORDS.test(typedNow)) {
+      await checkPaidNow(sock, user, jid)
+      return true
+    }
+    if (payments.has(user) && media && media.type === 'image' && remaining(user) <= 0) {
+      await checkPaidNow(sock, user, jid, true)
+      return true
+    }
+    if (PAY_WORDS.test(norm(typedNow)) && !(s && ['text-input', 'search-input', 'meme-idea', 'draw-idea'].includes(s.stage))) {
+      await offerPix(sock, user, jid)
+      return true
+    }
     if (media) {
       if (s && ['generating', 'cutting', 'downloading'].includes(s.stage)) {
         await say(sock, jid, '⏳ Espera eu terminar a figurinha anterior e manda essa de novo.', m)

@@ -1,0 +1,123 @@
+// Pix pelo Mercado Pago: quem atinge o limite diário do robô paga centavos e fica sem limite.
+// Só libera quando a API do Mercado Pago confirma o pagamento (status aprovado, valor e referência
+// iguais aos que nós criamos). Aviso de webhook, comprovante em foto ou "paguei" não liberam nada sozinhos.
+
+export const PLANS = {
+  day: { amount: 0.05, days: 1, label: '1 dia sem limite' },
+  week: { amount: 0.25, days: 7, label: '7 dias sem limite' },
+  month: { amount: 0.99, days: 30, label: '30 dias sem limite' },
+} as const
+export type Plan = keyof typeof PLANS
+
+export type PixRecord = {
+  id: string
+  user: string
+  plan: Plan
+  amount: number
+  ref: string
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'expired'
+  created: number
+  expiresAt: number
+  until?: number
+}
+
+type Store = {
+  get<T>(k: string): Promise<T | null>
+  put(k: string, v: unknown, ttlSec?: number): Promise<void>
+}
+
+const MP = 'https://api.mercadopago.com'
+const PAY_MINUTES = 30
+export const digitsOf = (u: string) => String(u || '').split('@')[0].split(':')[0].replace(/\D/g, '').slice(0, 20)
+
+/** Data no formato que o Mercado Pago aceita (horário de Brasília). */
+function mpDate(ms: number) {
+  const d = new Date(ms - 3 * 3600_000)
+  return d.toISOString().replace('Z', '-03:00')
+}
+
+const randHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/** Cria (ou reaproveita, se ainda vale) a cobrança Pix da pessoa. */
+export async function createPix(token: string, store: Store, user: string, plan: Plan, notifyUrl: string) {
+  const who = digitsOf(user)
+  if (!who || who.length < 8) throw new Error('pessoa inválida')
+  const p = PLANS[plan]
+  // mesma pessoa, mesmo plano, cobrança ainda aberta: devolve a mesma (não cria várias)
+  const openId = await store.get<string>(`pix:open:${who}:${plan}`)
+  if (openId) {
+    const rec = await store.get<PixRecord & { qr: string; qrBase64: string }>(`pix:${openId}`)
+    if (rec && rec.status === 'pending' && rec.expiresAt - Date.now() > 5 * 60_000) return rec
+  }
+  const ref = `zf-${plan}-${randHex(8)}`
+  const expiresAt = Date.now() + PAY_MINUTES * 60_000
+  const r = await fetch(`${MP}/v1/payments`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-idempotency-key': ref },
+    body: JSON.stringify({
+      transaction_amount: p.amount,
+      description: `Zapfig - ${p.label}`,
+      payment_method_id: 'pix',
+      external_reference: ref,
+      notification_url: notifyUrl,
+      date_of_expiration: mpDate(expiresAt),
+      payer: { email: `cliente-${randHex(6)}@zapfig.site` },
+    }),
+  })
+  const d = (await r.json().catch(() => ({}))) as {
+    id?: number
+    message?: string
+    point_of_interaction?: { transaction_data?: { qr_code?: string; qr_code_base64?: string } }
+  }
+  const td = d.point_of_interaction?.transaction_data
+  if (!r.ok || !d.id || !td?.qr_code) throw new Error(`Mercado Pago recusou (${r.status}${d.message ? ': ' + d.message : ''})`)
+  const rec = { id: String(d.id), user: who, plan, amount: p.amount, ref, status: 'pending' as const, created: Date.now(), expiresAt, qr: td.qr_code, qrBase64: td.qr_code_base64 || '' }
+  await store.put(`pix:${rec.id}`, rec, 3 * 24 * 3600)
+  await store.put(`pix:open:${who}:${plan}`, rec.id, PAY_MINUTES * 60)
+  return rec
+}
+
+/**
+ * Confere o pagamento direto na API do Mercado Pago. Só libera com status "approved",
+ * Pix, em reais, com o mesmo valor e a mesma referência que nós criamos.
+ */
+export async function checkPix(token: string, store: Store, id: string) {
+  if (!/^\d{1,20}$/.test(id)) return null
+  const rec = await store.get<PixRecord>(`pix:${id}`)
+  if (!rec) return null
+  if (rec.status !== 'pending') return rec
+  const r = await fetch(`${MP}/v1/payments/${id}`, { headers: { authorization: `Bearer ${token}` } })
+  if (!r.ok) return rec
+  const d = (await r.json().catch(() => ({}))) as { status?: string; transaction_amount?: number; external_reference?: string; payment_method_id?: string; currency_id?: string }
+  const genuine =
+    d.status === 'approved' &&
+    d.payment_method_id === 'pix' &&
+    d.currency_id === 'BRL' &&
+    d.external_reference === rec.ref &&
+    Math.abs(Number(d.transaction_amount) - rec.amount) < 0.001
+  if (genuine) {
+    const paid = (await store.get<Record<string, number>>('bot:paid')) ?? {}
+    const base = Math.max(Date.now(), paid[rec.user] || 0)
+    const until = base + PLANS[rec.plan].days * 24 * 3600_000
+    paid[rec.user] = until
+    // tira os vencidos
+    for (const [k, v] of Object.entries(paid)) if (v < Date.now()) delete paid[k]
+    await store.put('bot:paid', paid)
+    const done = { ...rec, status: 'approved' as const, until }
+    await store.put(`pix:${id}`, done, 3 * 24 * 3600)
+    await store.put(`pix:paidlog:${id}`, { user: rec.user, plan: rec.plan, amount: rec.amount, at: Date.now() }, 400 * 24 * 3600)
+    return done
+  }
+  if (d.status === 'rejected' || d.status === 'cancelled' || (d.status === 'pending' && Date.now() > rec.expiresAt + 5 * 60_000)) {
+    const done = { ...rec, status: (d.status === 'rejected' ? 'rejected' : d.status === 'cancelled' ? 'cancelled' : 'expired') as PixRecord['status'] }
+    await store.put(`pix:${id}`, done, 3 * 24 * 3600)
+    return done
+  }
+  return rec
+}
+
+/** Quem pagou e até quando (só os que ainda valem). */
+export async function paidList(store: Store) {
+  const paid = (await store.get<Record<string, number>>('bot:paid')) ?? {}
+  return Object.fromEntries(Object.entries(paid).filter(([, v]) => v > Date.now()))
+}

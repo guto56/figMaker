@@ -25,7 +25,7 @@ Atualizado em 30/11/2026.
 - **Alerta no celular:** assinar o tópico do ntfy (app ntfy) para saber quando o robô cair.
 
 ## Dinheiro (sem cobrar)
-1. **Botão de apoio por Pix** no site (tela "Pronto!") e no robô, de vez em quando. Falta a chave Pix.
+1. **Pix no limite do robô (Mercado Pago):** feito no código (1 dia R$ 0,05, 7 dias R$ 0,25, 30 dias R$ 0,99). Falta o Access Token de produção do Mercado Pago (secret `MP_ACCESS_TOKEN`).
 2. **Google AdSense** no site: espaços na galeria e na tela de resultado; precisa de aprovação do Google.
 3. **Pacotes patrocinados** por lojas e influenciadores locais.
 4. Futuro: "ilimitado no robô" por assinatura via Pix.

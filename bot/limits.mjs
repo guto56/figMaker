@@ -21,12 +21,39 @@ export function isIgnored(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
   return ignored.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
 }
+mkdirSync('data', { recursive: true })
+// quem pagou o Pix: número → até quando (ms). Vem do site a cada sinal de vida e na hora do pagamento.
+const PAID_FILE = 'data/pagos.json'
+let paid = {}
+try {
+  paid = JSON.parse(readFileSync(PAID_FILE, 'utf8'))
+} catch {
+  /* ninguém pagou ainda */
+}
+const digitsOf = (jid) => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
+export function setPaid(map) {
+  if (!map || typeof map !== 'object') return
+  for (const [k, v] of Object.entries(map)) if (Number(v) > (paid[k] || 0)) paid[k] = Number(v)
+  for (const [k, v] of Object.entries(paid)) if (v < Date.now()) delete paid[k]
+  try {
+    writeFileSync(PAID_FILE, JSON.stringify(paid))
+  } catch {
+    /* sem disco: fica só na memória */
+  }
+}
+/** Até quando a pessoa está sem limite pelo Pix (0 = não pagou). */
+export function paidUntil(jid) {
+  const d = digitsOf(jid)
+  let best = 0
+  for (const [k, v] of Object.entries(paid)) if (v > Date.now() && (d === k || (d.length >= 8 && k.endsWith(d.slice(-8)) && d.endsWith(k.slice(-8))))) best = Math.max(best, v)
+  return best
+}
 export function isUnlimited(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
+  if (paidUntil(jid)) return true
   return [...UNLIMITED, ...extra].some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
 }
 const FILE = 'data/limites.json'
-mkdirSync('data', { recursive: true })
 
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
 let state = { day: today(), counts: {} }

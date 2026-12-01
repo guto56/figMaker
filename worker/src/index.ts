@@ -1,3 +1,4 @@
+import { PLANS, checkPix, createPix, paidList, type Plan } from './pix'
 import { DurableObject } from 'cloudflare:workers'
 import { z } from 'zod'
 
@@ -38,6 +39,7 @@ export interface Env {
   GOOGLE_CX?: string
   AI_MEME_DAILY?: string
   WA_NUMBER: string
+  MP_ACCESS_TOKEN?: string
 }
 
 /** Cabeçalhos de segurança em todas as respostas da API. */
@@ -1142,7 +1144,44 @@ async function heartbeat(req: Request, env: Env) {
   const contacts = await stGet<number>(env, 'bot:contactsreq')
   if (contacts) await stDel(env, 'bot:contactsreq')
   const broadcast = await stGet<{ id: string; text: string; numbers: string[]; stop?: boolean }>(env, 'bot:broadcast')
-  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast })
+  const paid = await paidList(pixStore(env))
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid })
+}
+
+/* ---------------- Pix (Mercado Pago) ---------------- */
+const pixStore = (env: Env) => ({ get: <T,>(k: string) => stGet<T>(env, k), put: (k: string, v: unknown, ttl?: number) => stPut(env, k, v, ttl) })
+
+/** POST {user, plan} cria a cobrança; GET /:id confere se pagou. Só o robô (token). */
+async function botPix(req: Request, env: Env, url: URL) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  if (!env.MP_ACCESS_TOKEN) return err('Pix não configurado.', 503)
+  const id = url.pathname.slice('/api/bot/pix'.length).replace(/^\//, '')
+  if (req.method === 'GET' && id) {
+    const rec = await checkPix(env.MP_ACCESS_TOKEN, pixStore(env), id)
+    if (!rec) return err('Cobrança não encontrada.', 404)
+    return json({ id: rec.id, status: rec.status, until: rec.until ?? null, user: rec.user, plan: rec.plan }, 200, { 'cache-control': 'no-store' })
+  }
+  if (req.method !== 'POST' || id) return err('Método não permitido.', 405)
+  const body = (await req.json().catch(() => ({}))) as { user?: string; plan?: string }
+  const plan = String(body.plan) as Plan
+  if (!(plan in PLANS)) return err('Plano inválido.')
+  try {
+    const rec = await createPix(env.MP_ACCESS_TOKEN, pixStore(env), String(body.user ?? ''), plan, `${url.origin}/api/pix/webhook`)
+    return json({ id: rec.id, qr: (rec as { qr?: string }).qr, qrBase64: (rec as { qrBase64?: string }).qrBase64, amount: rec.amount, plan, label: PLANS[plan].label, expiresAt: rec.expiresAt }, 201, { 'cache-control': 'no-store' })
+  } catch (e) {
+    console.error('pix', (e as Error).message)
+    return err('Não consegui gerar o Pix agora.', 502)
+  }
+}
+
+/** Aviso do Mercado Pago: não confia no conteúdo, só usa o número para conferir na API deles. */
+async function pixWebhook(req: Request, env: Env, url: URL) {
+  if (!env.MP_ACCESS_TOKEN) return new Response('ok')
+  const body = (await req.json().catch(() => ({}))) as { data?: { id?: string | number }; type?: string }
+  const id = String(body.data?.id ?? url.searchParams.get('data.id') ?? url.searchParams.get('id') ?? '')
+  if (/^\d{1,20}$/.test(id)) await checkPix(env.MP_ACCESS_TOKEN, pixStore(env), id).catch(() => null)
+  return new Response('ok')
 }
 
 async function notify(env: Env, title: string, message: string, priority: 'high' | 'default') {
@@ -1204,6 +1243,11 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/logs') return await botLogs(req, env)
   if (p === '/api/bot/contacts') return await botContacts(req, env)
   if (p === '/api/bot/broadcast') return await botBroadcast(req, env)
+  if (p === '/api/bot/pix' || p.startsWith('/api/bot/pix/')) return await botPix(req, env, url)
+  if (p === '/api/pix/webhook' && method === 'POST') {
+    if (await limited(env, `wh:${ip(req)}`, 120)) return new Response('ok')
+    return await pixWebhook(req, env, url)
+  }
   if (p === '/api/bot/ai' && method === 'POST') return await botAi(req, env)
   if (p === '/api/bot/agent' && method === 'POST') return await botAgent(req, env)
   if (p === '/api/ai/meme' && method === 'POST') return await aiMeme(req, env)

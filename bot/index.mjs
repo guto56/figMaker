@@ -19,7 +19,7 @@ import { rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
-import { isIgnored, setExtraUnlimited, setIgnored } from './limits.mjs'
+import { isIgnored, setExtraUnlimited, setIgnored, setPaid } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
@@ -120,6 +120,7 @@ async function heartbeat() {
     const d = await r.json().catch(() => ({}))
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (Array.isArray(d.ignored)) setIgnored(d.ignored)
+    if (d.paid && typeof d.paid === 'object') setPaid(d.paid)
     if (d.logs) sendLogs(d.logs)
     if (d.contacts) sendContacts()
     if (d.broadcast?.stop) stopBroadcast()
@@ -239,7 +240,21 @@ async function agentReply(context, text) {
   }
   return r.json()
 }
-const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi, agent: agentReply })
+// Pix (Mercado Pago, pelo site): cria a cobrança e confere se pagou
+const pix = {
+  async create(user, plan) {
+    const r = await api('/api/bot/pix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user, plan }) })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(d.error || 'Pix indisponível')
+    return d
+  },
+  async status(id) {
+    const r = await api(`/api/bot/pix/${encodeURIComponent(id)}`)
+    if (!r.ok) return null
+    return r.json().catch(() => null)
+  },
+}
+const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi, agent: agentReply, pix })
 
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
