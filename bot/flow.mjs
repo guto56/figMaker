@@ -493,9 +493,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   async function begin(sock, s) {
     s.text = null
     s.audio = null
+    // foto, vídeo ou GIF: primeiro pergunta se quer gerar na hora (como está) ou editar
+    const p = s.pending || {}
+    if (!s.noQuick && !p.text && !p.sound && !p.bg && !p.noSound && !p.videoSound) return askQuick(sock, s)
     if (s.hasBg) return askBg(sock, s)
-    // vídeo com som: dá para usar do jeito que está, sem perguntar mais nada
-    if (s.media?.type === 'video' && !s.pending?.text && !s.pending?.sound && (await videoSound(s))) return askQuick(sock, s)
     return askText(sock, s)
   }
 
@@ -504,8 +505,15 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.quick = true
     s.text = null
     s.audio = null
-    await ask(sock, s, '🎬 Vídeo com som!\nComo você quer a figurinha?', [OPT.useAsIs, OPT.edit])
+    s.media = s.origMedia || s.media
+    const sound = s.media?.type === 'video' && (await videoSound(s))
+    const what = s.media?.type === 'image' ? 'Foto recebida' : s.media?.type === 'gif' ? 'GIF recebido' : sound ? 'Vídeo com som recebido' : 'Vídeo recebido'
+    const useAsIs = sound ? OPT.useAsIs : '⚡ Gerar agora (do jeito que está)'
+    const edit = s.hasBg ? '✏️ Editar (fundo, texto e som)' : OPT.edit
+    s.quickUse = useAsIs
+    await ask(sock, s, `${s.media?.type === 'image' ? '📷' : '🎬'} ${what}!\nComo você quer a figurinha?`, [useAsIs, edit])
   }
+  const editFirst = (sock, s) => (s.hasBg ? askBg(sock, s) : askText(sock, s))
 
   async function askBg(sock, s) {
     s.media = s.origMedia
@@ -517,7 +525,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s.question = q
       return resume(sock, s)
     }
-    await ask(sock, s, q, [OPT.cutBg, OPT.keepBg])
+    await ask(sock, s, q, s.quick ? [OPT.cutBg, OPT.keepBg, OPT.back] : [OPT.cutBg, OPT.keepBg])
   }
 
   async function askText(sock, s, prefix = '') {
@@ -1026,12 +1034,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
 
       case 'quick':
         if (!a) return
-        if (a === OPT.useAsIs) {
+        if (a === s.quickUse) {
           s.text = null
-          s.audio = await videoSound(s)
+          s.audio = s.media?.type === 'video' ? await videoSound(s) : null
           return generate(sock, s)
         }
-        return askText(sock, s)
+        return editFirst(sock, s)
 
       case 'find-type':
         if (!a) return
@@ -1142,10 +1150,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           return say(sock, jid, `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
         }
         s.steps = null
+        s.noQuick = true
         return begin(sock, s)
 
       case 'bg-choice': {
         if (!a) return
+        if (a === OPT.back) return askQuick(sock, s)
         if (a !== OPT.cutBg) return askText(sock, s)
         s.stage = 'cutting'
         await say(sock, jid, '✂️ Tirando o fundo… (uns segundos)')
