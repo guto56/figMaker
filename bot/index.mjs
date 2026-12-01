@@ -336,13 +336,8 @@ async function start() {
       console.log(`Conexão caiu (código ${status ?? '?'}: ${why.slice(0, 120)}), reconectando…`)
       if (status === 403) console.error('O WhatsApp recusou o número (403): pode estar bloqueado/restrito. Abra o WhatsApp no celular do robô.')
       if (status === 440) console.error('Outra conexão com a mesma sessão derrubou esta (440): há outro robô ligado com o mesmo número.')
-      // sessão corrompida: apaga e gera um código novo de pareamento
-      if (status === DisconnectReason.badSession || status === 401) {
-        console.error('Sessão inválida. Apagando a sessão e gerando um código novo em 5 s…')
-        rmSync(AUTH_DIR, { recursive: true, force: true })
-        setTimeout(start, 5000)
-        return
-      }
+      // atenção: o código 500 também vem de quedas passageiras ("Stream Errored"); a sessão só é apagada
+      // quando o WhatsApp diz que o aparelho foi desconectado (loggedOut, tratado acima)
       // muitas quedas seguidas: espera mais antes de tentar de novo
       failures = Date.now() - lastFail < 60_000 ? failures + 1 : 1
       lastFail = Date.now()
