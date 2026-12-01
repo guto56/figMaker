@@ -1351,7 +1351,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
 
-  const WELCOME = `Oi! Eu sou o robô do Zapfig 🤖\n\n📷 Mande uma *foto, vídeo ou GIF*\n😂 Ou escreva *meme* + o que quer\n     _ex.: meme do chaves_\n🎨 Ou escreva *desenhe* + a ideia\n     _ex.: desenhe um gato de óculos_\n\nDá pra colocar texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
+  const WELCOME = `Oi! Sou o robô do Zapfig 🤖\n\n📷 Mande foto, vídeo ou GIF\n😂 Ou: meme + tema (ex.: meme do chaves)\n🎨 Ou: desenhe + ideia (ex.: desenhe um gato de óculos)\n\nCom texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
   const recent = new Map() // pessoa → últimas mensagens (para a IA entender o contexto)
   const REPLY_GAP_MS = 8 * 1000
