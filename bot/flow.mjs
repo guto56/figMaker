@@ -32,6 +32,7 @@ const OPT = {
   otherAudio: '🔁 Enviar outro',
   nextSound: '🔁 Outro parecido',
   typeSound: '✍️ Digitar outro nome',
+  moreSounds: '➡️ Mais 3 sons',
   back: '⬅️ Voltar',
   useMine: '📷 Minha foto ou vídeo',
   findMedia: '🔎 Pesquisar imagem ou vídeo',
@@ -208,7 +209,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       const shorter = q.split(/\s+/).slice(0, n).join(' ')
       if (shorter !== q) found = await searchSounds(shorter).catch(() => [])
     }
-    return found.slice(0, 10)
+    return found.slice(0, 30)
   }
 
   const SOUND_ASK = `🔊 *Digite o nome do som*\n_Ex.: faustão errou, bruh, tome, uepa, vine boom_`
@@ -221,18 +222,39 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     return playFound(sock, s)
   }
 
-  /** Toca o resultado atual da busca (se não carregar, tenta o próximo). */
+  /** Manda 3 sons da busca (prévias numeradas) e pergunta qual usar; "Mais 3 sons" mostra os próximos. */
   async function playFound(sock, s) {
-    while (s.found?.length && s.foundIdx < s.found.length) {
-      const item = s.found[s.foundIdx]
-      try {
-        return await previewAndConfirm(sock, s, await loadSound(item), item.title, 'meme')
-      } catch {
-        s.foundIdx++
+    // pedido completo pela conversa ("gera com o som do faustão"): usa o primeiro que carregar
+    if (s.pending?.generate) {
+      while (s.found?.length && s.foundIdx < s.found.length) {
+        const item = s.found[s.foundIdx++]
+        try {
+          return await previewAndConfirm(sock, s, await loadSound(item), item.title, 'meme')
+        } catch { /* próximo */ }
       }
     }
-    s.stage = 'search-input'
-    return say(sock, s.jid, s.foundIdx ? `🔎 Acabaram os sons parecidos com "${s.query}".\n${SOUND_ASK}${BACK_HINT}` : `🔎 Não achei som com esse nome.\n${SOUND_ASK}${BACK_HINT}`)
+    const page = []
+    while (page.length < 3 && s.found?.length && s.foundIdx < s.found.length) {
+      const item = s.found[s.foundIdx++]
+      try {
+        page.push({ item, ogg: await loadSound(item) })
+      } catch { /* não carregou: pula */ }
+    }
+    if (!page.length) {
+      s.stage = 'search-input'
+      return say(sock, s.jid, s.foundIdx ? `🔎 Acabaram os sons de "${s.query}".\n${SOUND_ASK}${BACK_HINT}` : `🔎 Não achei som com esse nome.\n${SOUND_ASK}${BACK_HINT}`)
+    }
+    const nums = ['1️⃣', '2️⃣', '3️⃣']
+    for (let i = 0; i < page.length; i++) {
+      await say(sock, s.jid, `${nums[i]} ${page[i].item.title.slice(0, 60)}`)
+      await sock.sendMessage(s.jid, { audio: await uniqueOgg(page[i].ogg).catch(() => page[i].ogg), mimetype: 'audio/ogg; codecs=opus', ptt: true })
+    }
+    s.soundPage = page
+    s.stage = 'sound-pick'
+    const opts = page.map((p, i) => `${i + 1}. ${p.item.title.replace(/\s+/g, ' ')}`.slice(0, 60))
+    if (s.foundIdx < s.found.length) opts.push(OPT.moreSounds)
+    opts.push(OPT.typeSound, OPT.back)
+    await ask(sock, s, '👆 Ouça os sons acima\nQual você quer?', opts, '')
   }
 
   async function previewAndConfirm(sock, s, ogg, title, kind) {
@@ -902,7 +924,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   const AUDIO_ASK = `🎤 *Mande o som*\n\n• Grave um áudio segurando o microfone\n• Ou envie um áudio, música ou vídeo (uso o som dele)\n\n⏱️ Até ${STICKER_AUDIO_MAX} segundos${BACK_HINT}`
   const isBack = (m) => norm(textOf(m)) === 'voltar'
 
-  const POLL_STAGES = ['text-where', 'find-type', 'find-pick', 'start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'media-switch', 'pay-choice']
+  const POLL_STAGES = ['sound-pick', 'text-where', 'find-type', 'find-pick', 'start-menu', 'meme-ai-pick', 'draw-confirm', 'bg-choice', 'cut-confirm', 'text-choice', 'sound-choice', 'sound-confirm', 'media-switch', 'pay-choice']
 
   /** Texto digitado direto na etapa do texto: uma linha vai embaixo (ou em cima, se escolheu); duas linhas, em cima e embaixo. */
   function typedText(s, t) {
@@ -1214,7 +1236,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
             return
           }
           // já estava na parte do som: mostra a prévia agora; senão guarda e usa quando chegar lá
-          if (['sound-choice', 'audio-input', 'sound-confirm', 'search-input'].includes(s.stage)) {
+          if (['sound-choice', 'audio-input', 'sound-confirm', 'sound-pick', 'search-input'].includes(s.stage)) {
             return previewAndConfirm(sock, s, ogg, 'som do vídeo', 'mine')
           }
           s.audio = ogg
@@ -1242,6 +1264,24 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         }
         s.stage = 'search-input'
         return say(sock, jid, `${SOUND_ASK}${BACK_HINT}`)
+
+      case 'sound-pick': {
+        if (!a) return
+        if (a === OPT.back) {
+          s.audio = null
+          return askSound(sock, s)
+        }
+        if (a === OPT.moreSounds) return playFound(sock, s)
+        if (a === OPT.typeSound) {
+          s.stage = 'search-input'
+          return say(sock, jid, `${SOUND_ASK}${BACK_HINT}`)
+        }
+        const chosen = s.soundPage?.[s.options.indexOf(a)]
+        if (!chosen) return
+        s.audio = chosen.ogg
+        s.soundKind = 'meme'
+        return generate(sock, s)
+      }
 
       case 'search-input': {
         if (vote) return
