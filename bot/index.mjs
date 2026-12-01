@@ -225,6 +225,22 @@ const memeAi = {
     if (!r.ok) throw new Error(d.error || 'IA indisponível')
     return d.options
   },
+  // pesquisar imagem (Google) ou vídeo com som (clipes; se não houver, GIFs)
+  async images(q) {
+    const r = await api('/api/ai/search', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q }) })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(d.error || 'busca indisponível')
+    return (d.items || []).map((it) => ({ title: it.title, thumb: it.thumb || it.image, full: it.image }))
+  },
+  async videos(q) {
+    for (const type of ['clips', 'gifs']) {
+      const r = await api(`/api/media/klipy?type=${type}&q=${encodeURIComponent(q)}`)
+      const d = await r.json().catch(() => ({}))
+      const items = (d.items || []).filter((it) => it.full && it.preview).map((it) => ({ title: it.title, thumb: it.preview, full: it.full, sound: type === 'clips' }))
+      if (items.length) return items
+    }
+    return []
+  },
   async image(prompt) {
     const r = await api('/api/ai/image', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'IA indisponível')

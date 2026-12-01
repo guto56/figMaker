@@ -131,7 +131,7 @@ async function klipy(env: Env, url: URL) {
   const q = (url.searchParams.get('q') ?? '').trim().slice(0, 80)
   const page = Math.max(1, Number(url.searchParams.get('page') ?? 1) | 0)
   const base = `https://api.klipy.com/api/v1/${env.KLIPY_KEY}/${type}`
-  const qs = new URLSearchParams({ page: String(page), per_page: '24', customer_id: 'zapfig-web', locale: 'pt_BR', content_filter: 'medium' })
+  const qs = new URLSearchParams({ page: String(page), per_page: '24', customer_id: 'zapfig-web', locale: 'pt_BR', content_filter: 'low' })
   if (q) qs.set('q', q)
   const r = await fetch(`${base}/${q ? 'search' : 'trending'}?${qs}`, { headers: { 'user-agent': UA }, cf: { cacheTtl: 600 } })
   if (!r.ok) {
