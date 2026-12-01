@@ -162,6 +162,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.question = question
     s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
   }
+  /** Manda de novo a enquete atual (embaixo de tudo), em vez de pedir "responda a pergunta de cima". */
+  async function reask(sock, s, note = '') {
+    if (!s?.options || !s.question || !POLL_STAGES.includes(s.stage)) return note ? say(sock, s.jid, note) : undefined
+    if (note) await say(sock, s.jid, note)
+    await ask(sock, s, s.question, s.options)
+  }
   // etapas: com foto são 3 (fundo, texto, som); com vídeo, GIF ou figurinha, 2
   const stepsOf = (s) => s.steps || (s.hasBg ? ['bg', 'text', 'sound'] : ['text', 'sound'])
   const stepTitle = (s, key, name) => {
@@ -629,11 +635,13 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     }
     // "gerar" só quando a pessoa pediu com essas palavras (a IA às vezes acrescenta sozinha)
     const wantsGo = /\b(manda|mande|envia|envie|gera|gerar|gere|finaliza|pronto|pode ser|pode mandar|ta bom|tá bom|ficou bom|faz|faça|cria)\b/i.test(text)
-    const actions = (res.actions || []).filter((a) => a.type !== 'generate' || wantsGo)
+    // pergunta ("qual pergunta?", "como faço?") nunca começa figurinha nova: só responde e repete a enquete
+    const question = /\?|^\s*(qual|quais|como|onde|cad[eê]|o que|oq|oque|porque|por que|pq|quando|quem|n[aã]o entendi|entendi n[aã]o|hein|ue|uai)\b/i.test(text)
+    const actions = (res.actions || []).filter((a) => a.type !== 'generate' || wantsGo).filter((a) => !question || !['meme', 'draw', 'menu'].includes(a.type))
     const real = actions.filter((a) => a.type !== 'answer' && !(a.type === 'cancel' && !s))
     // já viu o menu e continua descrevendo o que quer: em vez de mandar o menu de novo, faz o meme com o que escreveu
     const sawMenu = s && !s.media && ['start-menu', 'meme-idea'].includes(s.stage)
-    if (sawMenu && !real.some((a) => ['meme', 'draw', 'cancel'].includes(a.type)) && norm(text).split(/\s+/).length >= 2) {
+    if (sawMenu && !question && !real.some((a) => ['meme', 'draw', 'cancel'].includes(a.type)) && norm(text).split(/\s+/).length >= 2) {
       if (remaining(user) <= 0) return limitReached(sock, user, jid)
       end(s)
       s = { user, jid, stage: 'starting', pending: {} }
@@ -650,7 +658,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return startMenu(sock, user, jid)
     }
     if (res.reply && !/^bora!? escolha como/i.test(res.reply.trim())) await say(sock, jid, res.reply)
-    if (!real.length) return
+    // nada para fazer: repete a pergunta atual (a pessoa não precisa rolar a conversa para achar)
+    if (!real.length) return s ? reask(sock, s) : undefined
     // começa algo novo (meme ou desenho): sessão nova com o resto como pendência
     const first = real.findIndex((a) => a.type === 'meme' || a.type === 'draw')
     if (first >= 0) {
@@ -1302,7 +1311,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           try {
             ogg = await toStickerAudio(await fetchMedia(sock, p.m), p.media.ext, STICKER_AUDIO_MAX)
           } catch {
-            await say(sock, jid, '⚠️ Esse vídeo não tem som. Continuando com a anterior: responda a pergunta de cima.')
+            await reask(sock, s, '⚠️ Esse vídeo não tem som. Continuando com a anterior 👇')
             return
           }
           // já estava na parte do som: mostra a prévia agora; senão guarda e usa quando chegar lá
@@ -1310,9 +1319,9 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
             return previewAndConfirm(sock, s, ogg, 'som do vídeo', 'mine')
           }
           s.audio = ogg
-          return say(sock, jid, '🔊 Guardei o som desse vídeo para a figurinha. Agora responda a pergunta de cima.')
+          return reask(sock, s, '🔊 Guardei o som desse vídeo para a figurinha 👇')
         }
-        return say(sock, jid, '↩️ Beleza, continuando. Responda a pergunta de cima.')
+        return reask(sock, s, '↩️ Beleza, continuando 👇')
       }
 
       case 'sound-confirm':
@@ -1450,7 +1459,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           return true
         }
         if (!vote.deselect && vote.pollId !== s.pollId) {
-          await say(sock, jid, '👇 Use a última enquete que eu mandei.')
+          // votou numa enquete antiga: manda a atual de novo, embaixo
+          await reask(sock, s, '👇 Essa enquete é antiga. Responda esta:')
           return true
         }
         await safeStep(sock, s, m, vote)
@@ -1498,6 +1508,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         s = null
       }
       // mídia nova no meio de uma conversa: pergunta o que fazer
+      // ainda não escolheu nada (só a primeira pergunta): troca pela mídia nova sem perguntar
+      if (s && ['quick', 'bg-choice', 'text-choice'].includes(s.stage) && !s.text && !s.audio && !s.aiOptions) {
+        end(s)
+        s = null
+      }
       if (s && s.stage !== 'media-switch') {
         touch(s)
         s.before = { stage: s.stage, options: s.options, pollId: s.pollId }
