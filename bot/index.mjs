@@ -118,7 +118,8 @@ function sendContacts() {
 
 async function heartbeat() {
   try {
-    const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus() }) })
+    const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus(), selftest: selftestResult || undefined }) })
+    if (r.ok) selftestResult = null
     const d = await r.json().catch(() => ({}))
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (Array.isArray(d.ignored)) setIgnored(d.ignored)
@@ -131,6 +132,29 @@ async function heartbeat() {
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }
 setInterval(heartbeat, 60_000).unref?.()
+
+// autoteste diário: atualiza o yt-dlp e testa o TikTok de verdade daqui do servidor;
+// o resultado vai no próximo sinal de vida e o site avisa o dono no celular se falhar
+let selftestResult = null
+async function selfTest() {
+  const fails = []
+  try {
+    await setupTiktok()
+    if (!tiktokReady()) fails.push('yt-dlp não está instalado: vídeos e sons do TikTok parados.')
+    else {
+      const tt = await memeAi.tiktok('meme engraçado').catch(() => [])
+      const links = tt.map((it) => it.page).filter(Boolean).slice(0, 3)
+      if (!tt.length) fails.push('a busca do TikTok (Google) voltou vazia.')
+      else if (links.length && !(await tiktokInfo(links).catch(() => [])).length) fails.push('o yt-dlp não abriu nenhum vídeo do TikTok (o TikTok pode ter mudado).')
+    }
+  } catch (e) {
+    fails.push(`autoteste: ${e?.message || e}`)
+  }
+  selftestResult = { fails }
+  console.log('autoteste:', fails.length ? fails.join(' | ') : 'tudo ok')
+}
+setTimeout(() => selfTest(), 15 * 60_000).unref?.()
+setInterval(selfTest, 24 * 3600_000).unref?.()
 // figurinhas numeradas com mais de 60 dias saem do disco
 cleanFigs()
 setInterval(cleanFigs, 24 * 3600 * 1000).unref?.()
@@ -228,12 +252,31 @@ const memeAi = {
     if (!r.ok) throw new Error(d.error || 'IA indisponível')
     return d.options
   },
-  // pesquisar imagem (Google) ou vídeo com som (clipes; se não houver, GIFs)
-  async images(q) {
-    const r = await api('/api/ai/search', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q }) })
+  // IA de visão: miniaturas (JPEG pequenos) → ordem das que combinam e as que não servem
+  async rank(q, jpegs) {
+    const r = await api('/api/bot/rank', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, images: jpegs.map((b) => b.toString('base64')) }), signal: AbortSignal.timeout(12_000) })
+    return r.ok ? r.json() : null
+  },
+  // busca digitada → busca otimizada pela IA (nome do meme, inglês, tipo)
+  async query(q) {
+    const r = await api('/api/bot/query', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q }) })
+    return r.ok ? r.json() : null
+  },
+  async klipy(type, q) {
+    const r = await api(`/api/media/klipy?type=${type}&q=${encodeURIComponent(q)}`)
     const d = await r.json().catch(() => ({}))
-    if (!r.ok) throw new Error(d.error || 'busca indisponível')
-    return (d.items || []).map((it) => ({ title: it.title, thumb: it.thumb || it.image, full: it.image }))
+    return (d.items || []).filter((it) => it.full && it.preview).map((it) => ({ title: it.title, thumb: it.preview, full: it.full, sound: type === 'clips', src: 'klipy' }))
+  },
+  // imagens: Google; se vier pouco, completa com figurinhas do KLIPY
+  async images(q, { en = '' } = {}) {
+    let items = []
+    try {
+      const r = await api('/api/ai/search', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q }) })
+      const d = await r.json().catch(() => ({}))
+      items = (d.items || []).map((it) => ({ title: it.title, thumb: it.thumb || it.image, full: it.image, src: 'google' }))
+    } catch { /* segue com o KLIPY */ }
+    if (items.length < 8) items.push(...(await memeAi.klipy('stickers', en || q).catch(() => [])).slice(0, 12 - items.length))
+    return items
   },
   // TikTok primeiro (o site acha os links; o yt-dlp baixa aqui); se não achar, clipes e GIFs do KLIPY
   async tiktok(q) {
@@ -248,22 +291,23 @@ const memeAi = {
     if (ttCache.size > 500) ttCache.delete(ttCache.keys().next().value)
     return items
   },
-  async videos(q) {
-    const tt = await memeAi.tiktok(q).catch(() => [])
-    const direct = tt.filter((it) => it.full).map((it) => ({ title: it.title, thumb: it.thumb, full: it.full, sound: true }))
-    if (direct.length) return direct
-    // só links: busca miniatura e duração de cada um (em paralelo)
-    const info = await tiktokInfo(tt.filter((it) => it.page).map((it) => it.page)).catch(() => [])
-    const vids = info.filter((it) => it.thumb && (!it.duration || it.duration <= 180))
-      .map((it) => ({ title: tt.find((x) => x.page === it.page)?.title || it.title, thumb: it.thumb, page: it.page, sound: true }))
-    if (vids.length) return vids
-    for (const type of ['clips', 'gifs']) {
-      const r = await api(`/api/media/klipy?type=${type}&q=${encodeURIComponent(q)}`)
-      const d = await r.json().catch(() => ({}))
-      const items = (d.items || []).filter((it) => it.full && it.preview).map((it) => ({ title: it.title, thumb: it.preview, full: it.full, sound: type === 'clips' }))
-      if (items.length) return items
-    }
-    return []
+  // vídeos: TikTok (com som) e clipes do KLIPY ao mesmo tempo; GIF pedido: GIFs do KLIPY primeiro
+  async videos(q, { en = '', gif = false } = {}) {
+    const enQ = en ? Promise.resolve(en) : memeAi.query(q).then((o) => o?.en || q).catch(() => q)
+    const tiktok = (async () => {
+      const tt = await memeAi.tiktok(q).catch(() => [])
+      const direct = tt.filter((it) => it.full).map((it) => ({ title: it.title, thumb: it.thumb, full: it.full, sound: true, src: 'tiktok' }))
+      if (direct.length) return direct
+      // só links: miniatura e duração de cada um (em paralelo); sem miniatura = não abre, fica de fora
+      const info = await tiktokInfo(tt.filter((it) => it.page).map((it) => it.page)).catch(() => [])
+      return info.filter((it) => it.thumb && (!it.duration || it.duration <= 180))
+        .map((it) => ({ title: tt.find((x) => x.page === it.page)?.title || it.title, thumb: it.thumb, page: it.page, sound: true, src: 'tiktok' }))
+    })()
+    const klipy = enQ.then((e) => memeAi.klipy(gif ? 'gifs' : 'clips', e)).catch(() => [])
+    const [tt, kl] = await Promise.all([tiktok, klipy])
+    const out = gif ? [...kl.slice(0, 8), ...tt] : [...tt, ...kl.slice(0, 8)]
+    if (out.length) return out
+    return memeAi.klipy(gif ? 'clips' : 'gifs', await enQ).catch(() => [])
   },
   async image(prompt) {
     const r = await api('/api/ai/image', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
@@ -273,7 +317,7 @@ const memeAi = {
 }
 // conversa de criação: a IA transforma o pedido em ações (meme, desenho, texto, som, gerar)
 async function agentReply(context, text) {
-  const r = await api('/api/bot/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context, text }) })
+  const r = await api('/api/bot/agent', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context, text, find: true }) })
   if (!r.ok) {
     console.error('IA (agente) respondeu', r.status)
     return null

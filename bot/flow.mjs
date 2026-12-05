@@ -643,11 +643,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const wantsGo = /\b(manda|mande|envia|envie|gera|gerar|gere|finaliza|pronto|pode ser|pode mandar|ta bom|tá bom|ficou bom|faz|faça|cria)\b/i.test(text)
     // pergunta ("qual pergunta?", "como faço?") nunca começa figurinha nova: só responde e repete a enquete
     const question = /\?|^\s*(qual|quais|como|onde|cad[eê]|o que|oq|oque|porque|por que|pq|quando|quem|n[aã]o entendi|entendi n[aã]o|hein|ue|uai)\b/i.test(text)
-    const actions = (res.actions || []).filter((a) => a.type !== 'generate' || wantsGo).filter((a) => !question || !['meme', 'draw', 'menu'].includes(a.type))
+    const actions = (res.actions || []).filter((a) => a.type !== 'generate' || wantsGo).filter((a) => !question || !['meme', 'draw', 'find', 'menu'].includes(a.type))
     const real = actions.filter((a) => a.type !== 'answer' && !(a.type === 'cancel' && !s))
     // já viu o menu e continua descrevendo o que quer: em vez de mandar o menu de novo, faz o meme com o que escreveu
     const sawMenu = s && !s.media && ['start-menu', 'meme-idea'].includes(s.stage)
-    if (sawMenu && !question && !real.some((a) => ['meme', 'draw', 'cancel'].includes(a.type)) && norm(text).split(/\s+/).length >= 2) {
+    if (sawMenu && !question && !real.some((a) => ['meme', 'draw', 'find', 'cancel'].includes(a.type)) && norm(text).split(/\s+/).length >= 2) {
       if (remaining(user) <= 0) return limitReached(sock, user, jid)
       end(s)
       s = { user, jid, stage: 'starting', pending: {} }
@@ -658,7 +658,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return wasMemeIdea || /\bmemes?\b/i.test(text) || norm(text).split(/\s+/).length > 5 ? memeFromIdea(sock, s, text) : startFind(sock, s, text)
     }
     // pedido vago ("criar do zero"): enquete com as formas de criar
-    if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw'].includes(a.type)) && !s) {
+    if (real.some((a) => a.type === 'menu') && !real.some((a) => ['meme', 'draw', 'find'].includes(a.type)) && !s) {
       if (s) end(s)
       if (res.reply && !/^bora/i.test(res.reply.trim())) await say(sock, jid, res.reply)
       return startMenu(sock, user, jid)
@@ -667,7 +667,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     // nada para fazer: repete a pergunta atual (a pessoa não precisa rolar a conversa para achar)
     if (!real.length) return s ? reask(sock, s) : undefined
     // começa algo novo (meme ou desenho): sessão nova com o resto como pendência
-    const first = real.findIndex((a) => a.type === 'meme' || a.type === 'draw')
+    const first = real.findIndex((a) => ['meme', 'draw', 'find'].includes(a.type))
     if (first >= 0) {
       if (remaining(user) <= 0) return limitReached(sock, user, jid)
       if (s) end(s)
@@ -676,6 +676,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       touch(s)
       for (const a of real.slice(first + 1)) addPending(s, a)
       const a = real[first]
+      // a IA já montou a busca (tipo, português e inglês): vai direto
+      if (a.type === 'find') return startFind(sock, s, a.query || text, a.kind, a.en)
       // sem desenho por IA: pedido de imagem nova vira busca; meme por IA só quando falou "meme" ou contou uma situação
       const askedMeme = /\bmemes?\b/i.test(text) || norm(text).split(/\s+/).length > 5
       if (a.type === 'draw' || !askedMeme) return startFind(sock, s, text)
@@ -859,9 +861,17 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.stage = 'find-type'
     await ask(sock, s, s.presetQuery ? `🔎 Procurar "${s.presetQuery.slice(0, 40)}" como:` : 'O que você quer procurar?', [OPT.findImage, OPT.findVideo, OPT.back])
   }
-  /** Pedido solto ("jacaré dançando"): pergunta só se é imagem ou vídeo e já busca. */
-  async function startFind(sock, s, text) {
+  /** Pedido solto ("jacaré dançando"): se o tipo já é claro, busca direto; senão pergunta imagem ou vídeo. */
+  async function startFind(sock, s, text, kind = 'any', en = '') {
     s.presetQuery = text.replace(/^\s*(quero|queria|procura|procure|busca|busque|acha|ache|me (manda|mande))\s+(um|uma|o|a)?\s*/i, '').trim().slice(0, 80) || text.slice(0, 80)
+    s.findEn = en || ''
+    s.findGif = kind === 'gif'
+    if (kind === 'video' || kind === 'gif' || kind === 'image') {
+      s.findType = kind === 'image' ? 'image' : 'video'
+      const q = s.presetQuery
+      s.presetQuery = null
+      return runFind(sock, s, q)
+    }
     return askFindType(sock, s)
   }
   async function askFindInput(sock, s) {
@@ -876,7 +886,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await say(sock, s.jid, '🔎 Procurando…')
     let items = []
     try {
-      items = s.findType === 'video' ? await memeAi.videos(s.findQuery) : await memeAi.images(s.findQuery)
+      items = s.findType === 'video' ? await memeAi.videos(s.findQuery, { en: s.findEn, gif: s.findGif }) : await memeAi.images(s.findQuery, { en: s.findEn })
     } catch (e) {
       log.error?.('busca', e?.message)
     }
@@ -884,15 +894,49 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       s.stage = 'find-input'
       return say(sock, s.jid, `😕 Não achei nada para "${s.findQuery}". Tente outras palavras.${BACK_HINT}`)
     }
+    items = await checkResults(s.findQuery, items)
+    if (!items.length) {
+      s.stage = 'find-input'
+      return say(sock, s.jid, `😕 Não achei nada que abrisse para "${s.findQuery}". Tente outras palavras.${BACK_HINT}`)
+    }
     s.findItems = items.slice(0, 12)
     s.findPage = 0
     return askFindPick(sock, s, true)
+  }
+  /**
+   * Só mostra o que abre: baixa as miniaturas (em paralelo) e descarta as quebradas.
+   * Depois a IA de visão olha as miniaturas: as que combinam com a busca vêm primeiro,
+   * as que não têm nada a ver (ou impróprias) saem quando sobram opções boas.
+   */
+  async function checkResults(q, items) {
+    const ok = (await Promise.all(items.slice(0, 16).map(async (it) => {
+      try {
+        const r = await fetch(it.thumb.startsWith('https://') ? it.thumb : SITE + it.thumb, { signal: AbortSignal.timeout(10_000) })
+        if (!r.ok) return null
+        const img = sharp(Buffer.from(await r.arrayBuffer()), { animated: false, limitInputPixels: 40_000_000 })
+        const tile = await img.clone().resize(512, 512, { fit: 'cover' }).png().toBuffer()
+        const small = await img.clone().resize(256, 256, { fit: 'cover' }).jpeg({ quality: 70 }).toBuffer()
+        return { ...it, tile, small }
+      } catch {
+        return null
+      }
+    }))).filter(Boolean)
+    if (ok.length < 3 || !memeAi?.rank) return ok
+    const res = await memeAi.rank(q, ok.map((it) => it.small)).catch(() => null)
+    if (!res?.order) return ok
+    const bad = new Set(res.bad || [])
+    const good = res.order.filter((n) => !bad.has(n)).map((n) => ok[n - 1])
+    const rest = ok.filter((_, i) => !res.order.includes(i + 1) && !bad.has(i + 1))
+    const out = [...good, ...rest]
+    log.log?.(`busca "${q}": ${ok.length} abriram, ${good.length} combinam, ${bad.size} fora`)
+    // nunca fica sem opção: se a IA descartou quase tudo, mostra o que abriu (as fontes já filtram conteúdo impróprio)
+    return out.length >= 2 ? out : ok
   }
   /** Mostra 4 resultados numerados numa imagem e pergunta qual. */
   async function askFindPick(sock, s, send = true) {
     const page = s.findItems.slice(s.findPage * 4, s.findPage * 4 + 4)
     if (send) {
-      const img = await resultsCollage(page.map((it) => it.thumb)).catch(() => null)
+      const img = await resultsCollage(page.map((it) => it.tile || it.thumb)).catch(() => null)
       if (img) await sock.sendMessage(s.jid, { image: img, caption: `👆 Opções de 1 a ${page.length}` }).catch(() => {})
     }
     s.stage = 'find-pick'
@@ -901,12 +945,19 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (s.findItems.length > 4) opts.push(OPT.moreResults)
     opts.push(OPT.newSearch, OPT.back)
     s.findPageItems = page
+    // já começa a baixar os vídeos do TikTok desta página: a escolha fica instantânea
+    s.prefetch ||= new Map()
+    for (const it of page) if (it.page && !s.prefetch.has(it.page)) s.prefetch.set(it.page, tiktokDownload(it.page, 'video').then((r) => r.data).catch(() => null))
     await ask(sock, s, s.findType === 'video' ? 'Escolha o vídeo' : 'Escolha a imagem', opts)
   }
   async function resultsCollage(urls) {
     const tiles = []
     for (const u of urls) {
       try {
+        if (Buffer.isBuffer(u)) {
+          tiles.push(u)
+          continue
+        }
         const r = await fetch(u.startsWith('https://') ? u : SITE + u, { signal: AbortSignal.timeout(15_000) })
         if (!r.ok) throw new Error('imagem')
         tiles.push(await sharp(Buffer.from(await r.arrayBuffer()), { animated: false, limitInputPixels: 40_000_000 }).resize(512, 512, { fit: 'cover' }).png().toBuffer())
@@ -930,7 +981,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await say(sock, s.jid, '⏬ Baixando…')
     // o arquivo original às vezes bloqueia download; aí usa a miniatura (a mesma que apareceu na lista)
     let data
-    if (item.page) data = await tiktokDownload(item.page, 'video').then((r) => r.data).catch(() => null)
+    if (item.page) data = await (s.prefetch?.get(item.page) || tiktokDownload(item.page, 'video').then((r) => r.data)).catch(() => null)
+    s.prefetch = null
     for (const u of data ? [] : [item.full, s.findType === 'video' ? null : item.thumb].filter(Boolean)) {
       try {
         const r = await fetch(SITE + u, { signal: AbortSignal.timeout(20_000) })
@@ -1096,7 +1148,11 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (isBack(m)) return askFindType(sock, s)
         const q = textOf(m).trim()
         if (!q) return
-        return runFind(sock, s, q)
+        // a IA ajusta o que foi digitado (nome do meme, erro de digitação, versão em inglês)
+        const opt = await memeAi?.query?.(q).catch(() => null)
+        s.findEn = opt?.en || ''
+        s.findGif = false
+        return runFind(sock, s, opt?.query || q)
       }
 
       case 'find-pick': {
