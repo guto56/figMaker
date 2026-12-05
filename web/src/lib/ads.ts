@@ -26,13 +26,16 @@ try {
   /* sem storage */
 }
 
-export const adsOn = () => !!ADS.client || adsPreview()
+// a espera de 10 s só existe quando há um anúncio para mostrar nela
+export const adsOn = () => !!(ADS.client && ADS.waitSlot) || adsPreview()
 
 let loaded = false
 /** Carrega o script do AdSense uma vez (também liga os anúncios automáticos: rodapé fixo e vinheta). */
 export function loadAds() {
   if (loaded || !ADS.client) return
   loaded = true
+  // o index.html já traz o script (o Google verifica o site por ele)
+  if (document.querySelector('script[src*="adsbygoogle.js"]')) return
   const s = document.createElement('script')
   s.async = true
   s.crossOrigin = 'anonymous'

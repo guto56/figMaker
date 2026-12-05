@@ -1,4 +1,4 @@
-const CONTACT = 'contato@zapfig.site'
+const CONTACT = 'alncorso@gmail.com'
 const UPDATED = '5 de dezembro de 2026'
 
 function Page({ title, children }: { title: string; children: React.ReactNode }) {
