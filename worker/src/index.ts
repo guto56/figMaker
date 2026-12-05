@@ -818,9 +818,10 @@ async function openrouter(env: Env, system: string, user: string | unknown[], ma
     }),
     signal: AbortSignal.timeout(25_000),
   })
-  if (!r.ok) throw new Error('IA indisponível')
-  const d = (await r.json()) as { choices?: { message?: { content?: string } }[] }
+  if (!r.ok) throw new Error(`IA indisponível (${r.status} ${(await r.text()).slice(0, 120)})`)
+  const d = (await r.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[]; model?: string }
   const txt = d.choices?.[0]?.message?.content ?? ''
+  if (!txt.includes('{')) throw new Error(`resposta vazia (${d.model} ${d.choices?.[0]?.finish_reason})`)
   return JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1))
 }
 
@@ -1111,11 +1112,11 @@ async function botQuery(req: Request, env: Env) {
   const q = String(body.q ?? '').replace(/<\/?busca>/gi, '').replace(/\s+/g, ' ').trim().slice(0, 120)
   if (!q) return err('Sem texto.')
   try {
-    const out = await openrouter(env, QUERY_SYSTEM, `<busca>${q}</busca>`, 120)
+    const out = await openrouter(env, QUERY_SYSTEM, `<busca>${q}</busca>`, 300)
     const str = (v: unknown) => String(v ?? '').replace(/https?:\/\/\S+|www\.\S+/gi, '').replace(/\s+/g, ' ').trim().slice(0, 60)
     return json({ query: str(out.query) || q.slice(0, 60), en: str(out.en), kind: ['video', 'image', 'gif'].includes(out.kind) ? out.kind : 'any' })
-  } catch {
-    return json({ query: q.slice(0, 60), en: '', kind: 'any' })
+  } catch (e) {
+    return json({ query: q.slice(0, 60), en: '', kind: 'any', error: String((e as Error).message).slice(0, 200) })
   }
 }
 
@@ -1140,11 +1141,11 @@ async function botRank(req: Request, env: Env) {
   const content: unknown[] = [{ type: 'text', text: `<busca>${q}</busca>\n${imgs.length} miniaturas, numeradas de 1 a ${imgs.length}:` }]
   imgs.forEach((b, i) => content.push({ type: 'text', text: `${i + 1}:` }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b}` } }))
   try {
-    const out = await openrouter(env, RANK_SYSTEM, content, 150)
+    const out = await openrouter(env, RANK_SYSTEM, content, 400)
     const nums = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= imgs.length))]
     return json({ order: nums(out.ordem), bad: nums(out.ruins) })
-  } catch {
-    return json({ order: null })
+  } catch (e) {
+    return json({ order: null, error: String((e as Error).message).slice(0, 200) })
   }
 }
 
