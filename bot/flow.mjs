@@ -670,14 +670,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       touch(s)
       for (const a of real.slice(first + 1)) addPending(s, a)
       const a = real[first]
-      // desenho só quando a pessoa pediu desenho; meme por IA só quando falou "meme" ou contou uma situação.
-      // O resto ("jacaré dançando") é busca de imagem ou vídeo.
-      // "faz pra mim uma figurinha escrito boa noite com corações e flores": descreve uma cena nova → desenho
-      const makeFig = /\b(faz|faça|faca|fazer|cria|crie|criar|gera|gere|gerar|monta|monte|montar)\b(\s+(pra|para)\s+mim|\s+me)?\s+(uma |um )?(figurinha|figura|sticker)\b/i.test(text) && /\b(escrit[oa]|com|no fundo|de fundo|brilh\w*)\b/i.test(text)
-      const askedDraw = makeFig || /\b(desenh\w*|ilustr\w*|(gera|gere|gerar|cria|crie|criar|faz|faça|fazer) (uma |um )?(imagem|desenho|arte))\b/i.test(text)
+      // sem desenho por IA: pedido de imagem nova vira busca; meme por IA só quando falou "meme" ou contou uma situação
       const askedMeme = /\bmemes?\b/i.test(text) || norm(text).split(/\s+/).length > 5
-      if ((a.type === 'draw' && !askedDraw) || (a.type === 'meme' && !askedMeme)) return startFind(sock, s, text)
-      return a.type === 'meme' ? memeFromIdea(sock, s, a.idea || text) : drawFromIdea(sock, s, a.prompt || text)
+      if (a.type === 'draw' || !askedMeme) return startFind(sock, s, text)
+      return memeFromIdea(sock, s, a.idea || text)
     }
     if (!s) return
     touch(s)
@@ -694,7 +690,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const s = { user, jid, stage: 'start-menu', pending: {} }
     sessions.set(user, s)
     touch(s)
-    await ask(sock, s, title || 'Bora! Escolha como quer criar 👇', [OPT.useMine, OPT.findMedia, OPT.aiMeme, OPT.aiDraw], '(toque em uma opção ou responda com o número)')
+    await ask(sock, s, title || 'Bora! Escolha como quer criar 👇', [OPT.useMine, OPT.findMedia, OPT.aiMeme], '(toque em uma opção ou responda com o número)')
   }
 
   function addPending(s, a) {
@@ -981,7 +977,9 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     touch(s)
     // o que vem depois da palavra-chave é a ideia
     const idea = raw.replace(/^\s*(memes?|desenh\S*|gerar? (uma )?imagem( de)?|criar? (uma )?imagem( de)?)\s*(de|do|da|dos|das|sobre|com|:)?\s*/i, '').trim()
-    if (idea.length >= 3) return meme ? memeFromIdea(sock, s, idea).then(() => true) : drawFromIdea(sock, s, idea).then(() => true)
+    // desenho por IA desligado: "desenhe um gato" vira busca de "um gato"
+    if (!meme) return (idea.length >= 3 ? startFind(sock, s, idea) : askFindType(sock, s)).then(() => true)
+    if (idea.length >= 3) return memeFromIdea(sock, s, idea).then(() => true)
     await say(sock, jid, meme
       ? `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`
       : `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
@@ -1061,8 +1059,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           s.stage = 'meme-idea'
           return say(sock, jid, `😂 Descreva a situação do meme\n_Ex.: quando o pix cai e eu já gasto tudo_${BACK_HINT}`)
         }
-        s.stage = 'draw-idea'
-        return say(sock, jid, `🎨 Descreva a imagem\n_Ex.: um gato de óculos escuros tomando café_${BACK_HINT}`)
+        return askFindType(sock, s)
 
       case 'quick':
         if (!a) return
@@ -1406,7 +1403,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
 
-  const WELCOME = `Oi! Sou o robô do Zapfig 🤖\n\n📷 Mande foto, vídeo ou GIF\n😂 Ou: meme + tema (ex.: meme do chaves)\n🎨 Ou: desenhe + ideia (ex.: desenhe um gato de óculos)\n\nCom texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
+  const WELCOME = `Oi! Sou o robô do Zapfig 🤖\n\n📷 Mande foto, vídeo ou GIF\n😂 Ou: meme + tema (ex.: meme do chaves)\n🔎 Ou: o que procura (ex.: jacaré dançando)\n\nCom texto e som 🔊 São ${DAILY_LIMIT} por dia.\nNo site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
   const recent = new Map() // pessoa → últimas mensagens (para a IA entender o contexto)
   const REPLY_GAP_MS = 8 * 1000
@@ -1441,7 +1438,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     } else if (has(t, ['animada', 'gif', 'mexe'])) {
       text = '🎞️ Me mande um vídeo ou GIF que eu transformo em figurinha animada.'
     } else if (has(t, ['lista', 'galeria', 'todas', 'catalogo', 'pacote'])) {
-      text = `😂 *Memes com IA*\n• Escreva *meme* e a situação (ex.: _meme segunda-feira_)\n• Ou *desenhe* e a cena (ex.: _desenhe um gato tomando café_)\n\nNo site tem também os memes famosos: ${SITE}/memes`
+      text = `😂 *Memes com IA*\n• Escreva *meme* e a situação (ex.: _meme segunda-feira_)\n• Ou escreva o que procura (ex.: _jacaré dançando_)\n\nNo site tem também os memes famosos: ${SITE}/memes`
     } else if (has(t, ['limite', 'quantas', 'restam', 'sobrou'])) {
       text = `${quota}\nNo site é à vontade: ${SITE}/criar${pix ? '\nPara ficar sem limite aqui, mande *pix*.' : ''}`
     } else if (has(t, ['site', 'link'])) {
