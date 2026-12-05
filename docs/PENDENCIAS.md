@@ -25,10 +25,11 @@ Atualizado em 30/11/2026.
 - **Alerta no celular:** assinar o tópico do ntfy (app ntfy) para saber quando o robô cair.
 
 ## Dinheiro (sem cobrar)
-1. **Pix no limite do robô (Mercado Pago):** feito no código (1 dia R$ 0,05, 7 dias R$ 0,25, 30 dias R$ 0,99). Falta o Access Token de produção do Mercado Pago (secret `MP_ACCESS_TOKEN`).
-2. **Google AdSense** no site: código pronto (espera de 10 s com anúncio antes do código, faixas na home e em memes, anúncios automáticos, privacidade, termos e FAQ). Falta: conta aprovada e IDs em web/.env.production (VITE_ADSENSE_CLIENT, VITE_ADSENSE_SLOT_WAIT, VITE_ADSENSE_SLOT_BANNER) + public/ads.txt.
+1. **Pix no limite do robô (Mercado Pago):** no ar. Preços: 1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90.
+2. **Google AdSense** no site: código pronto (espera de 10 s com anúncio antes do código, faixas na home e em memes, anúncios automáticos, privacidade, termos e FAQ). ID da conta, ads.txt e código de verificação prontos. Falta: aprovação do Google e os 2 blocos (VITE_ADSENSE_SLOT_WAIT, VITE_ADSENSE_SLOT_BANNER em web/.env.production); depois ligar o Offerwall (vídeo para liberar o código).
+   - **Monetag** (só até o AdSense aprovar): arquivo de verificação em web/public/sw.js (zona 12429253). Falta: verificar no painel e mandar o código da zona Vignette Banner; desligar quando o AdSense aprovar.
 3. **Pacotes patrocinados** por lojas e influenciadores locais.
-4. Futuro: "ilimitado no robô" por assinatura via Pix.
+4. **Plano para grupos:** o robô entra no grupo e todos os membros usam sem limite, R$ 9,90/mês por Pix (cobrança e liberação pelo ID do grupo, renovação mensal).
 
 ## Próximas funcionalidades (ordem sugerida)
 0. **Código do site entregue uma vez só:** se a pessoa repete o mesmo `ZAPFIG <código>` enquanto o robô está fora do ar, ao voltar ele entrega a figurinha repetida (visto em 01/12 com o código 3NAMAJ, entregue 3 vezes). Guardar os códigos em andamento para não repetir.
