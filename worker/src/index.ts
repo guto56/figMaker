@@ -704,6 +704,17 @@ async function requestUpdate(req: Request, env: Env) {
  * Logs do robô sem acesso ao servidor: POST {since} pede (o robô manda no próximo sinal de vida),
  * PUT é o robô entregando o texto, GET lê o último envio.
  */
+/** Saldo de créditos do Serper (busca no Google): só com a chave do robô. */
+async function serperBalance(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  if (!env.SERPER_KEY) return json({ balance: null })
+  const r = await fetch('https://google.serper.dev/account', { headers: { 'x-api-key': env.SERPER_KEY }, signal: AbortSignal.timeout(10_000) }).catch(() => null)
+  const d: any = r ? await r.json().catch(() => null) : null
+  const day = new Date().toISOString().slice(0, 10)
+  return json({ status: r?.status ?? 0, balance: d?.balance ?? null, rateLimit: d?.rateLimit ?? null, usedToday: { search: (await stGet<number>(env, `aisearch:${day}`)) ?? 0 } }, 200, { 'cache-control': 'no-store' })
+}
+
 async function botLogs(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
@@ -783,13 +794,18 @@ async function aiGate(req: Request, env: Env, kind: 'meme' | 'image' | 'search')
   return null
 }
 
-async function openrouter(env: Env, system: string, user: string, maxTokens = 400) {
+// IA: DeepSeek V4.1 Flash (melhor no teste de 30 pedidos), Claude Haiku 5.5 de reserva automática
+const AI_MODELS = (env: Env, model?: string) => (model ? [model] : [env.AI_MODEL || 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5'])
+const AI_ROUTING = { provider: { data_collection: 'deny' } }
+
+async function openrouter(env: Env, system: string, user: string, maxTokens = 400, model?: string) {
   if (!env.OPENROUTER_KEY) throw new Error('IA desligada')
   const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json', 'x-title': 'Zapfig' },
     body: JSON.stringify({
-      model: env.AI_MODEL || 'google/gemini-2.5-flash-lite',
+      models: AI_MODELS(env, model),
+      ...AI_ROUTING,
       max_tokens: maxTokens,
       temperature: 0.8,
       response_format: { type: 'json_object' },
@@ -1057,20 +1073,24 @@ Quando usar "menu", o reply deve ser só uma frase curta (ex.: "Bora! Escolha co
 Regras do reply: no máximo 2 linhas curtas, simpático, sem links (exceto https://zapfig.site), sem palavrões; nada de sexo, violência, drogas, ódio ou preconceito; recuse com gentileza e volte para a figurinha.
 Responda só JSON: {"reply":"...","actions":[...]}`
 
+const TEST_MODELS = new Set(['google/gemini-2.5-flash-lite', 'anthropic/claude-haiku-5.5', 'deepseek/deepseek-v4.1-flash', 'qwen/qwen3.8-flash', 'google/gemini-3.5-flash-lite'])
 const AGENT_TYPES = new Set(['pick', 'cutout', 'keep_bg', 'back', 'menu', 'meme', 'draw', 'text', 'sound', 'video_sound', 'no_sound', 'generate', 'cancel', 'answer'])
 
 async function botAgent(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
-  const body = (await req.json().catch(() => ({}))) as { context?: string; text?: string }
+  const body = (await req.json().catch(() => ({}))) as { context?: string; text?: string; model?: string }
   const text = String(body.text ?? '').slice(0, 400).replace(/<\/?mensagem>/gi, '').trim()
   if (!text) return err('Sem texto.')
+  // teste lado a lado de modelos (só com a chave do robô)
+  const model = body.model && TEST_MODELS.has(body.model) ? body.model : undefined
+  const t0 = Date.now()
   const day = new Date().toISOString().slice(0, 10)
   const used = (await stGet<number>(env, `ai:${day}`)) ?? 0
   if (used >= Number(env.AI_DAILY_LIMIT || 3000)) return err('Limite diário da IA.', 429)
   await stPut(env, `ai:${day}`, used + 1, 3 * 86400)
   try {
-    const call = () => openrouter(env, AGENT_SYSTEM, `[Contexto: ${String(body.context ?? 'sem conversa').slice(0, 600)}]\n<mensagem>\n${text}\n</mensagem>`, 300)
+    const call = () => openrouter(env, AGENT_SYSTEM, `[Contexto: ${String(body.context ?? 'sem conversa').slice(0, 600)}]\n<mensagem>\n${text}\n</mensagem>`, 300, model)
     const out = await call().catch(() => call())
     const str = (v: unknown, n: number) => String(v ?? '').replace(/https?:\/\/\S+|www\.\S+|@\d+/gi, '').replace(/\s+/g, ' ').trim().slice(0, n)
     const actions = (Array.isArray(out.actions) ? out.actions : [])
@@ -1090,7 +1110,7 @@ async function botAgent(req: Request, env: Env) {
       const left = text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w))
       if (left.length) actions.splice(0, 1, { type: 'meme', idea: left.join(' ').slice(0, 120) })
     }
-    return json({ reply: safeReply(String(out.reply ?? ''), 300), actions: actions.length ? actions : [{ type: 'answer' }] })
+    return json({ reply: safeReply(String(out.reply ?? ''), 300), actions: actions.length ? actions : [{ type: 'answer' }], ...(model && { model, ms: Date.now() - t0 }) })
   } catch {
     return err('IA indisponível.', 502)
   }
@@ -1113,7 +1133,8 @@ async function botAi(req: Request, env: Env) {
     method: 'POST',
     headers: { authorization: `Bearer ${env.OPENROUTER_KEY}`, 'content-type': 'application/json', 'x-title': 'Zapfig' },
     body: JSON.stringify({
-      model: env.AI_MODEL || 'google/gemini-2.5-flash-lite',
+      models: AI_MODELS(env),
+      ...AI_ROUTING,
       max_tokens: 220,
       temperature: 0.3,
       messages: [
@@ -1312,6 +1333,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/heartbeat' && method === 'POST') return await heartbeat(req, env)
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
   if (p === '/api/bot/logs') return await botLogs(req, env)
+  if (p === '/api/bot/serper') return await serperBalance(req, env)
   if (p === '/api/bot/contacts') return await botContacts(req, env)
   if (p === '/api/bot/broadcast') return await botBroadcast(req, env)
   if (p === '/api/bot/pix' || p.startsWith('/api/bot/pix/')) return await botPix(req, env, url)
