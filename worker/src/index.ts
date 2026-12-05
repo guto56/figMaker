@@ -37,6 +37,12 @@ export interface Env {
   SEARCH_DAILY?: string
   GOOGLE_KEY?: string
   SERPER_KEY?: string
+  SERPAPI_KEY?: string
+  TAVILY_KEY?: string
+  EXA_KEY?: string
+  SERPAPI_MONTHLY?: string
+  TAVILY_MONTHLY?: string
+  EXA_MONTHLY?: string
   GOOGLE_CX?: string
   AI_MEME_DAILY?: string
   WA_NUMBER: string
@@ -207,36 +213,111 @@ async function tiktok(req: Request, env: Env, url: URL) {
   } catch {
     /* busca bloqueada: tenta pelo Google */
   }
-  // pelo Google gasta crédito do Serper: no máximo 300 buscas assim por dia
-  // links do TikTok pelo Google: guarda 3 dias (economiza crédito do Serper) e respeita o teto diário
+  // tikwm bloqueado: acha os links pelas buscas grátis (guarda 3 dias); o robô baixa com o yt-dlp
   const ttKey = `serp:tt:${q.toLowerCase()}`
   if (!items.length) items.push(...((await stGet<TikItem[]>(env, ttKey)) ?? []))
-  if (!items.length && env.SERPER_KEY && !(await limited(env, 'global:serper', Number(env.SERPER_DAILY || 150), 86_400_000))) {
-    try {
-      const r = await fetch('https://google.serper.dev/search', {
-        method: 'POST',
-        headers: { 'x-api-key': env.SERPER_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ q: `${q} site:tiktok.com`, gl: 'br', hl: 'pt-br', num: 10 }),
-        signal: AbortSignal.timeout(12_000),
-      })
-      const d: any = await r.json()
-      // o tikwm passou a bloquear (tela anti-robô): devolve só os links; o robô baixa com o yt-dlp
-      const seen = new Set<string>()
-      for (const o of d.organic ?? []) {
-        const link = String(o.link || '').split('?')[0]
-        const id = link.match(/^https:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/video\/(\d+)/)?.[1]
-        if (!id || seen.has(id)) continue
-        seen.add(id)
-        const title = String(o.title || '').replace(/\s*[|·-]\s*TikTok.*$/i, '').replace(/^TikTok\s*[·-]\s*/i, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'TikTok'
-        items.push({ id: `tt-${id}`, title, thumb: '', full: '', audio: null, audioTitle: '', duration: 0, page: link })
-        if (items.length >= 8) break
-      }
-      if (items.length) await stPut(env, ttKey, items, 3 * 86400)
-    } catch (e) {
-      console.error('tiktok serper', (e as Error).message)
+  let src: string[] = []
+  if (!items.length) {
+    const found = await findTiktok(env, q)
+    items.push(...found.items)
+    src = found.src
+    if (items.length) await stPut(env, ttKey, items, 3 * 86400)
+  }
+  return json({ items, src }, 200, { 'cache-control': 'no-store' })
+}
+
+/* ---------------- fontes de busca grátis (com limite por mês) ----------------
+ * TikTok: Tavily (1.000/mês) → SerpApi (250/mês, Google) → Exa (crédito grátis) → Serper.
+ * Imagens: SerpApi → Serper (créditos que não renovam, reserva) → Tavily.
+ */
+type Src = 'serpapi' | 'tavily' | 'exa'
+const SRC_KEY = (env: Env, s: Src) => ({ serpapi: env.SERPAPI_KEY, tavily: env.TAVILY_KEY, exa: env.EXA_KEY })[s]
+const SRC_CAP = (env: Env, s: Src) => Number({ serpapi: env.SERPAPI_MONTHLY || 240, tavily: env.TAVILY_MONTHLY || 950, exa: env.EXA_MONTHLY || 900 }[s])
+const month = () => new Date().toISOString().slice(0, 7)
+/** Gasta 1 busca da fonte se ainda couber no mês (e se ela não estiver fora do ar). */
+async function takeQuota(env: Env, s: Src) {
+  if (!SRC_KEY(env, s) || (await stGet(env, `srcoff:${s}`))) return false
+  const k = `quota:${s}:${month()}`
+  const used = (await stGet<number>(env, k)) ?? 0
+  if (used >= SRC_CAP(env, s)) return false
+  await stPut(env, k, used + 1, 40 * 86400)
+  return true
+}
+/** Registra a falha (o monitor diário avisa); sem crédito/chave/limite: pula a fonte por 6 h. */
+async function srcFail(env: Env, s: string, status: number, msg: string) {
+  console.error('fonte', s, status, msg.slice(0, 200))
+  await stPut(env, `srcerr:${s}`, { at: Date.now(), msg: `${status || ''} ${msg}`.trim().slice(0, 200) }, 2 * 86400)
+  if ([401, 402, 403, 429, 432, 433].includes(status)) await stPut(env, `srcoff:${s}`, 1, 6 * 3600)
+}
+async function srcFetch(env: Env, s: string, url: string, init: RequestInit = {}) {
+  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(12_000) })
+  const d: any = await r.json().catch(() => null)
+  // SerpApi às vezes devolve erro com status 200; "sem resultados" não é falha
+  const e = !r.ok ? String(d?.error || d?.detail?.error || d?.message || r.status) : d?.error && !/hasn't returned any results/i.test(d.error) ? String(d.error) : ''
+  if (e) {
+    await srcFail(env, s, r.status, e)
+    return null
+  }
+  return d
+}
+
+const secs = (t: unknown) => String(t || '').split(':').reduce((a, x) => a * 60 + (Number(x) || 0), 0)
+function ttLink(link: unknown, title: unknown, thumb = '', duration = 0): TikItem | null {
+  const page = String(link || '').split('?')[0]
+  const id = page.match(/^https:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/video\/(\d+)$/)?.[1]
+  if (!id) return null
+  const t = String(title || '').replace(/\s*[|·-]\s*TikTok.*$/i, '').replace(/^TikTok\s*[·-]\s*/i, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return { id: `tt-${id}`, title: t || 'TikTok', thumb, full: '', audio: null, audioTitle: '', duration, page }
+}
+const TT_FIND: Record<Src | 'serper', (env: Env, q: string) => Promise<(TikItem | null)[]>> = {
+  async tavily(env, q) {
+    const d = await srcFetch(env, 'tavily', 'https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.TAVILY_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: q, max_results: 10, include_domains: ['tiktok.com'] }),
+    })
+    return (d?.results ?? []).map((o: any) => ttLink(o.url, o.title))
+  },
+  async exa(env, q) {
+    const d = await srcFetch(env, 'exa', 'https://api.exa.ai/search', {
+      method: 'POST',
+      headers: { 'x-api-key': env.EXA_KEY!, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: q, numResults: 10, includeDomains: ['tiktok.com'], userLocation: 'BR' }),
+    })
+    return (d?.results ?? []).map((o: any) => ttLink(o.url, o.title))
+  },
+  async serpapi(env, q) {
+    const qs = new URLSearchParams({ engine: 'google', q: `${q} site:tiktok.com`, gl: 'br', hl: 'pt-br', google_domain: 'google.com.br', num: '10', api_key: env.SERPAPI_KEY! })
+    const d = await srcFetch(env, 'serpapi', `https://serpapi.com/search.json?${qs}`)
+    return [...(d?.short_videos ?? []), ...(d?.organic_results ?? [])].map((o: any) => ttLink(o.link, o.title, '', secs(o.duration)))
+  },
+  async serper(env, q) {
+    const d = await srcFetch(env, 'serper', 'https://google.serper.dev/search', {
+      method: 'POST',
+      headers: { 'x-api-key': env.SERPER_KEY!, 'content-type': 'application/json' },
+      body: JSON.stringify({ q: `${q} site:tiktok.com`, gl: 'br', hl: 'pt-br', num: 10 }),
+    })
+    return (d?.organic ?? []).map((o: any) => ttLink(o.link, o.title))
+  },
+}
+/** Links de vídeos do TikTok: passa pelas fontes até juntar 6 (cada uma dentro do seu limite). */
+async function findTiktok(env: Env, q: string) {
+  const items: TikItem[] = []
+  const src: string[] = []
+  const seen = new Set<string>()
+  for (const s of ['tavily', 'serpapi', 'exa', 'serper'] as const) {
+    if (items.length >= 6) break
+    const ok = s === 'serper' ? !!env.SERPER_KEY && !(await limited(env, 'global:serper', Number(env.SERPER_DAILY || 150), 86_400_000)) : await takeQuota(env, s)
+    if (!ok) continue
+    const got = await TT_FIND[s](env, q).catch(async (e) => (await srcFail(env, s, 0, (e as Error).message), []))
+    src.push(s)
+    for (const it of got) {
+      if (!it || seen.has(it.id) || it.duration > 180) continue
+      seen.add(it.id)
+      items.push(it)
     }
   }
-  return json({ items }, 200, { 'cache-control': 'no-store' })
+  return { items: items.slice(0, 8), src }
 }
 
 /* ---------------- sons: MyInstants e Freesound ---------------- */
@@ -709,15 +790,37 @@ async function requestUpdate(req: Request, env: Env) {
  * Logs do robô sem acesso ao servidor: POST {since} pede (o robô manda no próximo sinal de vida),
  * PUT é o robô entregando o texto, GET lê o último envio.
  */
-/** Saldo de créditos do Serper (busca no Google): só com a chave do robô. */
+/** Saldo de cada fonte de busca (o que resta no mês) e o que gastamos. */
+async function sourceBalances(env: Env) {
+  const get = async (url: string, headers: Record<string, string> = {}) => {
+    const r = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    return r?.ok ? ((await r.json().catch(() => null)) as any) : null
+  }
+  const [sa, tv, sp] = await Promise.all([
+    env.SERPAPI_KEY ? get(`https://serpapi.com/account.json?api_key=${env.SERPAPI_KEY}`) : null,
+    env.TAVILY_KEY ? get('https://api.tavily.com/usage', { authorization: `Bearer ${env.TAVILY_KEY}` }) : null,
+    env.SERPER_KEY ? get('https://google.serper.dev/account', { 'x-api-key': env.SERPER_KEY }) : null,
+  ])
+  const used: Record<string, number> = {}
+  const errors: Record<string, unknown> = {}
+  for (const s of ['serpapi', 'tavily', 'exa', 'serper']) {
+    used[s] = (await stGet<number>(env, `quota:${s}:${month()}`)) ?? 0
+    const e = await stGet(env, `srcerr:${s}`)
+    if (e) errors[s] = e
+  }
+  return {
+    serpapi: sa ? { left: sa.plan_searches_left ?? sa.total_searches_left ?? null, plan: sa.plan_name ?? null } : null,
+    tavily: tv?.account ? { left: Number(tv.account.plan_limit ?? 0) - Number(tv.account.plan_usage ?? 0), plan: tv.account.current_plan ?? null } : null,
+    serper: sp ? { left: sp.balance ?? null } : null,
+    usedThisMonth: used,
+    errors,
+  }
+}
 async function serperBalance(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
-  if (!env.SERPER_KEY) return json({ balance: null })
-  const r = await fetch('https://google.serper.dev/account', { headers: { 'x-api-key': env.SERPER_KEY }, signal: AbortSignal.timeout(10_000) }).catch(() => null)
-  const d: any = r ? await r.json().catch(() => null) : null
   const day = new Date().toISOString().slice(0, 10)
-  return json({ status: r?.status ?? 0, balance: d?.balance ?? null, rateLimit: d?.rateLimit ?? null, usedToday: { search: (await stGet<number>(env, `aisearch:${day}`)) ?? 0 } }, 200, { 'cache-control': 'no-store' })
+  return json({ ...(await sourceBalances(env)), usedToday: { search: (await stGet<number>(env, `aisearch:${day}`)) ?? 0 } }, 200, { 'cache-control': 'no-store' })
 }
 
 async function botLogs(req: Request, env: Env) {
@@ -865,7 +968,7 @@ Formato: {"especifico":false,"animado":false,"busca":"","opcoes":[{"n":1,"cima":
     if ((out.especifico || short) && (out.busca || idea)) {
       const texts0 = (out.opcoes ?? []).slice(0, 3)
       // imagem do Google (como a pessoa faria buscando), se não pediu animado
-      if (!out.animado && (env.SERPER_KEY || env.GOOGLE_KEY)) {
+      if (!out.animado && hasImageSearch(env)) {
         const day = new Date().toISOString().slice(0, 10)
         const used = (await stGet<number>(env, `aisearch:${day}`)) ?? 0
         if (used < Number(env.SEARCH_DAILY || 95)) {
@@ -919,27 +1022,35 @@ Formato: {"especifico":false,"animado":false,"busca":"","opcoes":[{"n":1,"cima":
 let lastGoogleError = ''
 type Found2 = { title: string; image: string; thumb: string; source: string }
 async function googleImages(env: Env, q: string, n = 8): Promise<Found2[]> {
-  if (env.SERPER_KEY) return serperImages(env, q, n)
-  if (!env.GOOGLE_KEY || !env.GOOGLE_CX) return []
-  const qs = new URLSearchParams({ key: env.GOOGLE_KEY, cx: env.GOOGLE_CX, q, searchType: 'image', num: String(Math.min(10, n)), safe: 'active', gl: 'br', hl: 'pt-BR' })
-  const r = await fetch(`https://customsearch.googleapis.com/customsearch/v1?${qs}`, { cf: { cacheTtlByStatus: { '200-299': 86400, '300-599': 0 }, cacheEverything: true } })
-  if (!r.ok) {
-    lastGoogleError = `${r.status} ${(await r.text()).slice(0, 300)}`
-    console.error('google', lastGoogleError)
-    return []
-  }
-  const d: any = await r.json()
+  // a mesma busca de outra pessoa (ou de novo) não gasta crédito: guarda 7 dias
+  const key = `serp:img:${n}:${q.toLowerCase()}`
+  const hit = await stGet<Found2[]>(env, key)
+  if (hit?.length) return hit
+  let out: Found2[] = []
+  if (await takeQuota(env, 'serpapi')) out = await serpapiImages(env, q, n).catch(() => [])
+  if (!out.length && env.SERPER_KEY) out = await serperImages(env, q, n).catch(() => [])
+  if (!out.length && (await takeQuota(env, 'tavily'))) out = await tavilyImages(env, q, n).catch(() => [])
+  if (!out.length && env.GOOGLE_KEY && env.GOOGLE_CX) out = await cseImages(env, q, n)
+  if (out.length) await stPut(env, key, out, 7 * 86400)
+  return out
+}
+const hasImageSearch = (env: Env) => !!(env.SERPAPI_KEY || env.SERPER_KEY || env.TAVILY_KEY || env.GOOGLE_KEY)
+
+/** Links crus → imagens pelo nosso proxy (só https público, sem SVG). */
+async function toFound(env: Env, raw: { image: unknown; thumb?: unknown; title?: unknown; source?: unknown }[], n: number) {
   const out: Found2[] = []
-  for (const it of d.items ?? []) {
+  for (const it of raw) {
+    if (out.length >= n) break
     try {
-      const link = new URL(String(it.link))
-      const thumb = new URL(String(it.image?.thumbnailLink ?? it.link))
-      if (link.protocol !== 'https:' || !publicHost(link.hostname)) continue
+      const link = new URL(String(it.image))
+      if (link.protocol !== 'https:' || !publicHost(link.hostname) || /\.svg(\?|$)/i.test(link.pathname)) continue
+      const thumb = it.thumb ? new URL(String(it.thumb)) : link
+      if (thumb.protocol !== 'https:' || !publicHost(thumb.hostname)) continue
       out.push({
         title: String(it.title ?? '').slice(0, 80),
         image: await signedProxy(env, link.toString()),
         thumb: await signedProxy(env, thumb.toString()),
-        source: link.hostname.replace(/^www\./, ''),
+        source: String(it.source || link.hostname).replace(/^www\./, '').slice(0, 60),
       })
     } catch {
       /* link inválido */
@@ -948,47 +1059,50 @@ async function googleImages(env: Env, q: string, n = 8): Promise<Found2[]> {
   return out
 }
 
-/** Google Imagens via Serper.dev (o Google fechou a API própria para contas novas). */
+/** Google Imagens pela SerpApi (250 grátis por mês, renova). */
+async function serpapiImages(env: Env, q: string, n: number) {
+  const qs = new URLSearchParams({ engine: 'google_images', q, gl: 'br', hl: 'pt-br', google_domain: 'google.com.br', safe: 'active', api_key: env.SERPAPI_KEY! })
+  const d = await srcFetch(env, 'serpapi', `https://serpapi.com/search.json?${qs}`)
+  if (!d) lastGoogleError = 'serpapi falhou'
+  return toFound(env, (d?.images_results ?? []).filter((it: any) => !it.is_product).map((it: any) => ({ image: it.original, thumb: it.thumbnail, title: it.title, source: it.source })), n)
+}
+
+/** Imagens pela Tavily (reserva: menos imagens por busca). */
+async function tavilyImages(env: Env, q: string, n: number) {
+  const d = await srcFetch(env, 'tavily', 'https://api.tavily.com/search', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.TAVILY_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ query: q, max_results: 5, include_images: true }),
+  })
+  return toFound(env, (d?.images ?? []).map((u: any) => ({ image: typeof u === 'string' ? u : u?.url })), n)
+}
+
+/** Google Imagens via Serper.dev (créditos que não renovam: só quando as outras falham). */
 async function serperImages(env: Env, q: string, n: number): Promise<Found2[]> {
-  // a mesma busca de outra pessoa (ou de novo) não gasta crédito: guarda 7 dias
-  const key = `serp:img:${n}:${q.toLowerCase()}`
-  const hit = await stGet<Found2[]>(env, key)
-  if (hit?.length) return hit
   if (await limited(env, 'global:serper', Number(env.SERPER_DAILY || 150), 86_400_000)) {
     lastGoogleError = 'teto diário do Serper'
     return []
   }
-  const r = await fetch('https://google.serper.dev/images', {
+  const d = await srcFetch(env, 'serper', 'https://google.serper.dev/images', {
     method: 'POST',
     headers: { 'x-api-key': env.SERPER_KEY!, 'content-type': 'application/json' },
     body: JSON.stringify({ q, gl: 'br', hl: 'pt-br', num: Math.min(20, n * 2), safe: 'active' }),
-    signal: AbortSignal.timeout(15_000),
   })
+  if (!d) lastGoogleError = 'serper falhou'
+  return toFound(env, (d?.images ?? []).map((it: any) => ({ image: it.imageUrl, thumb: it.thumbnailUrl, title: it.title, source: it.domain })), n)
+}
+
+/** Google Programmable Search (100 grátis por dia; fecha para todos em 01/01/2027). */
+async function cseImages(env: Env, q: string, n: number): Promise<Found2[]> {
+  const qs = new URLSearchParams({ key: env.GOOGLE_KEY!, cx: env.GOOGLE_CX!, q, searchType: 'image', num: String(Math.min(10, n)), safe: 'active', gl: 'br', hl: 'pt-BR' })
+  const r = await fetch(`https://customsearch.googleapis.com/customsearch/v1?${qs}`, { cf: { cacheTtlByStatus: { '200-299': 86400, '300-599': 0 }, cacheEverything: true } })
   if (!r.ok) {
-    lastGoogleError = `serper ${r.status} ${(await r.text()).slice(0, 300)}`
-    console.error(lastGoogleError)
+    lastGoogleError = `${r.status} ${(await r.text()).slice(0, 300)}`
+    console.error('google', lastGoogleError)
     return []
   }
   const d: any = await r.json()
-  const out: Found2[] = []
-  for (const it of d.images ?? []) {
-    if (out.length >= n) break
-    try {
-      const link = new URL(String(it.imageUrl))
-      if (link.protocol !== 'https:' || !publicHost(link.hostname) || /\.svg(\?|$)/i.test(link.pathname)) continue
-      const thumb = it.thumbnailUrl ? new URL(String(it.thumbnailUrl)) : link
-      out.push({
-        title: String(it.title ?? '').slice(0, 80),
-        image: await signedProxy(env, link.toString()),
-        thumb: await signedProxy(env, thumb.toString()),
-        source: String(it.domain ?? link.hostname).replace(/^www\./, ''),
-      })
-    } catch {
-      /* link inválido */
-    }
-  }
-  if (out.length) await stPut(env, key, out, 7 * 86400)
-  return out
+  return toFound(env, (d.items ?? []).map((it: any) => ({ image: it.link, thumb: it.image?.thumbnailLink, title: it.title })), n)
 }
 
 async function imageSearch(req: Request, env: Env) {
@@ -1383,7 +1497,7 @@ async function checkBot(env: Env) {
 }
 
 /**
- * Monitor diário das fontes (1x por dia, a partir das 10h UTC): sons, GIFs/clipes, saldo do Serper
+ * Monitor diário das fontes (1x por dia, a partir das 10h UTC): sons, GIFs/clipes, saldo das buscas
  * e o teste do TikTok que o robô faz no servidor. Só avisa no celular quando algo falha.
  */
 async function checkSources(env: Env) {
@@ -1409,10 +1523,16 @@ async function checkSources(env: Env) {
   } catch (e) {
     fails.push(`KLIPY: ${(e as Error).message}`)
   }
-  if (env.SERPER_KEY) {
-    const r = await fetch('https://google.serper.dev/account', { headers: { 'x-api-key': env.SERPER_KEY } }).catch(() => null)
-    const d: any = r ? await r.json().catch(() => null) : null
-    if (typeof d?.balance === 'number' && d.balance < 400) fails.push(`Serper (busca no Google): restam só ${d.balance} créditos grátis. Quando acabar, imagens e TikTok param.`)
+  try {
+    const b = await sourceBalances(env)
+    if (env.SERPAPI_KEY && !b.serpapi) fails.push('SerpApi (Google Imagens): a conta não respondeu.')
+    else if (b.serpapi && typeof b.serpapi.left === 'number' && b.serpapi.left < 20) fails.push(`SerpApi (Google Imagens): restam ${b.serpapi.left} buscas este mês. Renova no mês que vem; até lá usa as reservas.`)
+    if (b.tavily && b.tavily.left < 50) fails.push(`Tavily (links do TikTok): restam ${b.tavily.left} créditos este mês.`)
+    if (b.serper && typeof b.serper.left === 'number' && b.serper.left < 200) fails.push(`Serper (reserva): restam ${b.serper.left} créditos (não renovam).`)
+    for (const [s, e] of Object.entries(b.errors) as [string, { at: number; msg: string }][])
+      if (Date.now() - e.at < 86400_000) fails.push(`Busca ${s}: ${e.msg}`)
+  } catch (e) {
+    fails.push(`Fontes de busca: ${(e as Error).message}`)
   }
   const hb = await stGet<Heartbeat & { selftest?: { at: number; fails: string[] } }>(env, 'bot:hb')
   if (hb?.selftest && Date.now() - hb.selftest.at < 2 * 86400_000) fails.push(...hb.selftest.fails.map((f) => `Robô: ${f}`))
@@ -1451,7 +1571,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/heartbeat' && method === 'POST') return await heartbeat(req, env)
   if (p === '/api/bot/update' && method === 'POST') return await requestUpdate(req, env)
   if (p === '/api/bot/logs') return await botLogs(req, env)
-  if (p === '/api/bot/serper') return await serperBalance(req, env)
+  if (p === '/api/bot/serper' || p === '/api/bot/sources') return await serperBalance(req, env)
   if (p === '/api/bot/contacts') return await botContacts(req, env)
   if (p === '/api/bot/broadcast') return await botBroadcast(req, env)
   if (p === '/api/bot/pix' || p.startsWith('/api/bot/pix/')) return await botPix(req, env, url)
