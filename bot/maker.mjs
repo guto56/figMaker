@@ -126,3 +126,14 @@ export async function uniqueOgg(data) {
     return readFile(output)
   })
 }
+
+/** Áudio de voz → MP3 16 kHz mono (até 60 s), o formato leve que a transcrição usa. */
+export async function toSpeechMp3(data, ext = 'ogg', maxSeconds = 60) {
+  return withTmp(async (dir) => {
+    const input = join(dir, `voz.${ext}`)
+    const output = join(dir, 'voz.mp3')
+    await writeFile(input, data)
+    await ffmpeg(['-t', String(maxSeconds), '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', output], 60_000)
+    return readFile(output)
+  })
+}

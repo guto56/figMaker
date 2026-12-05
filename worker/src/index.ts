@@ -34,6 +34,7 @@ export interface Env {
   AI_MODEL?: string
   AI_DAILY_LIMIT?: string
   AI_IMAGE_DAILY?: string
+  STT_DAILY_SECONDS?: string
   SEARCH_DAILY?: string
   GOOGLE_KEY?: string
   SERPER_KEY?: string
@@ -1182,6 +1183,14 @@ Ações (use só as que a pessoa pediu, na ordem):
 PEDIDOS COM PESSOA + FRASE (muito comum):
 - "do bolsonaro falando não tenho paz", "a do lula dizendo faz o L", "o faustão gritando errou": é o vídeo da pessoa falando a frase (o som vem do vídeo) → [{"type":"find","kind":"video","query":"<pessoa> <frase>","en":"<pessoa>"}]. Não mostre menu.
 - "<algo> com o som de <x>" (ex.: "neymar caindo com som de risada"): find do algo + {"type":"sound","query":"<x>"}.
+TEXTO ESCRITO NA FIGURINHA (pedido completo de uma vez):
+- Se a pessoa diz um texto para ESCREVER ("com o texto X", "escrito X", "X embaixo", "X em cima", "legenda X", "colocar X") → find + {"type":"text"} juntos, na mesma resposta.
+- "<personagem/pessoa> dizendo/falando <frase>" quando a frase NÃO é um meme famoso daquela pessoa (frase inventada, personagem de ficção, desenho, animal) ou quando também pediu texto escrito: a frase vira texto da figurinha e a busca é só o personagem (com o jeito/ação, se disse). Com outro texto embaixo: frase em "top", o outro em "bottom". Sem outro texto: frase em "bottom".
+  Ex.: "figurinha do batman dizendo eu sou a noite e bom dia embaixo" → [{"type":"find","kind":"image","query":"batman","en":"batman"},{"type":"text","top":"EU SOU A NOITE","bottom":"BOM DIA"}]
+  Ex.: "vídeo do shrek falando sai do meu pântano" → [{"type":"find","kind":"video","query":"shrek sai do meu pântano","en":"shrek get out of my swamp"}] (cena famosa: a fala vem no som)
+  Ex.: "gato bravo escrito segunda-feira" → [{"type":"find","kind":"image","query":"gato bravo","en":"angry cat"},{"type":"text","top":"","bottom":"SEGUNDA-FEIRA"}]
+- "figurinha" sem falar vídeo/gif/animada = "image". "figurinha ou vídeo" = "any".
+- Também junto, se pediu: "sem fundo"/"recortado" → {"type":"cutout"}; "com som de X" → sound; "sem som" → no_sound.
 - Se a pessoa já descreveu o que quer (pessoa, personagem, situação), NUNCA responda com "menu": use "find" (ou "meme" para situação com texto).
 - "menu" é só para pedidos vagos SEM nenhum tema ("criar", "quero fazer uma", "como começo").
 
@@ -1233,6 +1242,36 @@ async function botQuery(req: Request, env: Env) {
     return json({ query: str(out.query) || q.slice(0, 60), en: str(out.en), kind: ['video', 'image', 'gif'].includes(out.kind) ? out.kind : 'any' })
   } catch (e) {
     return json({ query: q.slice(0, 60), en: '', kind: 'any', error: String((e as Error).message).slice(0, 200) })
+  }
+}
+
+/**
+ * Áudio de voz do WhatsApp → texto (Whisper no Workers AI, grátis dentro da cota diária).
+ * O robô manda o áudio já em MP3 16 kHz (até 60 s) e a duração em x-seconds.
+ */
+const STT_HINT = 'Figurinha, meme, Zapfig, vídeo, GIF, texto embaixo, em cima, sem fundo, som do Faustão, Bolsonaro, Lula.'
+const STT_JUNK = /amara\.org|inscreva-se|obrigad[oa] por assistir|legendas? (pela|por)|legendado por|tradução e legendas/i
+async function botHear(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
+  const buf = new Uint8Array(await req.arrayBuffer())
+  if (buf.byteLength < 300 || buf.byteLength > 2_000_000) return err('Áudio inválido.')
+  const secs = Math.max(1, Math.min(60, Math.ceil(Number(req.headers.get('x-seconds')) || 30)))
+  // cota diária de segundos (protege os neurons grátis do Workers AI)
+  const day = new Date().toISOString().slice(0, 10)
+  const used = (await stGet<number>(env, `stt:${day}`)) ?? 0
+  if (used + secs > Number(env.STT_DAILY_SECONDS || 5400)) return err('Limite de áudios de hoje.', 429)
+  await stPut(env, `stt:${day}`, used + secs, 3 * 86400)
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+  try {
+    const out = (await (env.AI as any).run('@cf/openai/whisper-large-v3-turbo', { audio: btoa(bin), language: 'pt', vad_filter: true, initial_prompt: STT_HINT })) as { text?: string }
+    let text = String(out?.text ?? '').replace(/\s+/g, ' ').trim()
+    if (STT_JUNK.test(text) || text === STT_HINT) text = ''
+    return json({ text: text.slice(0, 500) })
+  } catch (e) {
+    console.error('stt', (e as Error).message)
+    return err('Não consegui ouvir agora.', 502)
   }
 }
 
@@ -1583,6 +1622,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/agent' && method === 'POST') return await botAgent(req, env)
   if (p === '/api/bot/query' && method === 'POST') return await botQuery(req, env)
   if (p === '/api/bot/rank' && method === 'POST') return await botRank(req, env)
+  if (p === '/api/bot/hear' && method === 'POST') return await botHear(req, env)
   if (p === '/api/ai/meme' && method === 'POST') return await aiMeme(req, env)
   if (p === '/api/ai/image' && method === 'POST') return await aiImage(req, env)
   if (p === '/api/ai/search' && method === 'POST') return await imageSearch(req, env)

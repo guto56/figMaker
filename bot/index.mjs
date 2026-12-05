@@ -309,6 +309,13 @@ const memeAi = {
     if (out.length) return out
     return memeAi.klipy(gif ? 'clips' : 'gifs', await enQ).catch(() => [])
   },
+  // áudio de voz → texto (no site, pelo Whisper)
+  async hear(mp3, seconds) {
+    const r = await api('/api/bot/hear', { method: 'POST', headers: { 'content-type': 'audio/mpeg', 'x-seconds': String(seconds || 30) }, body: mp3 })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(d.error || 'não ouvi')
+    return String(d.text || '')
+  },
   async image(prompt) {
     const r = await api('/api/ai/image', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) })
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'IA indisponível')
