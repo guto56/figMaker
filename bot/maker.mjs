@@ -94,7 +94,8 @@ export async function makeSticker(o) {
   })
 }
 
-/** Qualquer áudio (gravação do WhatsApp, arquivo, mp3 de meme) → OGG Opus mono 48 kHz, até 10 s. */
+/** Qualquer áudio (gravação do WhatsApp, arquivo, mp3 de meme) → OGG Opus mono 48 kHz, até 10 s.
+ *  Sem as etiquetas do arquivo de origem: as do MP4 do TikTok (vendor_id com bytes nulos) deixam a figurinha muda no celular. */
 // duração máxima do som da figurinha (segundos)
 export const STICKER_AUDIO_MAX = Number(process.env.STICKER_AUDIO_MAX || 10)
 
@@ -103,7 +104,7 @@ export async function toStickerAudio(data, ext = 'bin', maxSeconds = 10) {
     const input = join(dir, `audio.${ext}`)
     const output = join(dir, 'som.ogg')
     await writeFile(input, data)
-    await ffmpeg(['-t', String(maxSeconds), '-i', input, '-vn', '-af', `afade=t=out:st=${maxSeconds - 0.3}:d=0.3`, '-ac', '1', '-ar', '48000',
+    await ffmpeg(['-t', String(maxSeconds), '-i', input, '-vn', '-map_metadata', '-1', '-af', `afade=t=out:st=${maxSeconds - 0.3}:d=0.3`, '-ac', '1', '-ar', '48000',
       '-c:a', 'libopus', '-b:a', '32k', '-vbr', 'constrained', output])
     const out = await readFile(output)
     if (out.length < 1200) throw new Error('áudio vazio')
@@ -122,7 +123,7 @@ export async function uniqueOgg(data) {
     const input = join(dir, 'in.ogg')
     const output = join(dir, 'out.ogg')
     await writeFile(input, data)
-    await ffmpeg(['-i', input, '-c', 'copy', '-metadata', `comment=zapfig-${Date.now()}-${Math.random().toString(36).slice(2)}`, output])
+    await ffmpeg(['-i', input, '-map_metadata', '-1', '-c', 'copy', '-metadata', `comment=zapfig-${Date.now()}-${Math.random().toString(36).slice(2)}`, output])
     return readFile(output)
   })
 }
