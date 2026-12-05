@@ -20,6 +20,20 @@ export function Logo() {
 export function Layout() {
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
+  // título da aba por página (ajuda o Google a entender cada página)
+  useEffect(() => {
+    const t: Record<string, string> = {
+      '/': 'Zapfig — figurinhas para WhatsApp com som',
+      '/criar': 'Criar figurinha para WhatsApp — Zapfig',
+      '/memes': 'Memes em figurinha com IA — Zapfig',
+      '/como-usar': 'Como usar as figurinhas no WhatsApp — Zapfig',
+      '/robo': 'Robô de figurinhas no WhatsApp — Zapfig',
+      '/privacidade': 'Política de privacidade — Zapfig',
+      '/termos': 'Termos de uso — Zapfig',
+      '/pacote/novo': 'Montar pacote de figurinhas — Zapfig',
+    }
+    document.title = t[pathname] ?? 'Zapfig — figurinhas para WhatsApp com som'
+  }, [pathname])
   // anúncios automáticos do AdSense (rodapé fixo e vinheta entre páginas), se a conta estiver configurada
   useEffect(() => {
     loadAds()

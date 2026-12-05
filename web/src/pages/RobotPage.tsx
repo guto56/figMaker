@@ -108,7 +108,9 @@ export default function RobotPage() {
               ['Sons de meme', 'Vine boom, risada do Kiko, FAAAH… ou busque pelo nome.'],
               ['Ouve antes de confirmar', 'O robô manda a prévia do som e pergunta se é esse.'],
               ['Foto, vídeo e GIF', 'Vídeo e GIF viram figurinha animada.'],
-              ['3 por dia, grátis', 'Pelo site, você cria e recebe quantas quiser.'],
+              ['Busca memes e vídeos', 'Escreva o que procura (ex.: jacaré dançando) e escolha entre as opções.'],
+              ['Figurinha numerada', 'Cada uma vem com um número. Sumiu o som? Mande o número (ex.: #230) e ela chega de novo.'],
+              ['3 por dia, grátis', 'Quer mais? Pix a partir de R$ 0,99 por um dia sem limite. Pelo site é à vontade.'],
             ].map(([t, d]) => (
               <li key={t} className="panel p-4">
                 <p className="font-medium">{t}</p>
@@ -140,10 +142,10 @@ export default function RobotPage() {
         <div className="mt-6 grid gap-3">
           {[
             ['Preciso digitar alguma coisa?', 'Quase nada. As perguntas vêm como enquete: é só tocar na opção. Se preferir, responda com o número da opção.'],
-            ['Por que só 3 por dia?', 'Para o robô continuar grátis e rápido para todo mundo. Pelo site você cria e recebe no WhatsApp sem limite.'],
+            ['Por que só 3 por dia?', 'Para o robô continuar grátis e rápido para todo mundo. Quem quiser mais no mesmo dia pode mandar "pix" para o robô: 1 dia sem limite por R$ 0,99, 7 dias por R$ 2,49 ou 30 dias por R$ 4,90. Pelo site você cria e recebe no WhatsApp sem limite.'],
             ['O som da prévia ficou mais rápido que o da figurinha.', 'A prévia chega como mensagem de voz, e o WhatsApp toca na velocidade que você usou por último (1x, 1,5x ou 2x). Toque no botão de velocidade para voltar a 1x.'],
             ['Errei uma escolha. Como recomeço?', 'Mande "cancelar" ou simplesmente mande outra foto ou vídeo.'],
-            ['O robô guarda minhas fotos?', 'Não. Ele usa a foto e o áudio só para fazer a figurinha e descarta logo depois.'],
+            ['O robô guarda minhas fotos?', 'A foto, o vídeo e o áudio que você manda são usados só para fazer a figurinha. A figurinha pronta fica guardada por 60 dias para você pedir de novo pelo número dela; depois é apagada.'],
           ].map(([q, a]) => (
             <details key={q} className="panel group p-5">
               <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-4 text-lg">

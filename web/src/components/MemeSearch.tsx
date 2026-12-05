@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { searchMedia, type MediaItem, type MediaSource } from '../lib/api'
 
 const TABS: Array<[MediaSource, string, string]> = [
-  ['memes', 'Memes', 'Modelos de meme em imagem (Imgflip)'],
+  ['clips', 'Vídeos com som', 'Vídeo curto com áudio: a figurinha já sai com som'],
   ['gifs', 'GIFs', 'Viram figurinha animada'],
   ['stickers', 'Figurinhas', 'Figurinhas prontas com fundo transparente'],
-  ['clips', 'Clips com som', 'Vídeo curto com áudio: a figurinha já sai com som'],
+  ['memes', 'Memes clássicos', 'Modelos de meme em imagem (nomes em inglês: drake, doge…)'],
 ]
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -13,7 +13,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 export type Picked = { blob: Blob; name: string; kind: 'image' | 'video'; hasAudio: boolean }
 
 export function MemeSearch({ onPick }: { onPick: (p: Picked) => void }) {
-  const [src, setSrc] = useState<MediaSource>('memes')
+  const [src, setSrc] = useState<MediaSource>('clips')
   const [q, setQ] = useState('')
   const [debounced, setDebounced] = useState('')
   const [items, setItems] = useState<MediaItem[]>([])
@@ -75,7 +75,7 @@ export function MemeSearch({ onPick }: { onPick: (p: Picked) => void }) {
 
   return (
     <div className="grid gap-3">
-      <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Fonte">
+      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Fonte">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={src === k} className="chip shrink-0" onClick={() => setSrc(k)}>{label}</button>
         ))}
@@ -123,7 +123,14 @@ export function MemeSearch({ onPick }: { onPick: (p: Picked) => void }) {
           </ul>
         )}
         {loading && shown.length > 0 && <p className="py-4 text-center text-muted">Carregando…</p>}
-        {!loading && shown.length === 0 && !err && <p className="py-4 text-center text-muted">Nada encontrado. Tente outra palavra.</p>}
+        {!loading && shown.length === 0 && !err && (
+          <div className="grid justify-items-center gap-2 py-4 text-center text-muted">
+            <p>Nada encontrado. Tente outra palavra.</p>
+            {src === 'memes' && debounced && (
+              <button className="btn-soft" onClick={() => setSrc('gifs')}>Buscar “{debounced}” em GIFs</button>
+            )}
+          </div>
+        )}
         {next && !loading && src !== 'memes' && (
           <div className="py-3 text-center">
             <button className="btn-soft" onClick={() => load(next)}>Ver mais</button>

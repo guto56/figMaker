@@ -276,7 +276,7 @@ export default function Memes() {
       <p className="mono text-accent">Memes</p>
       <h1 className="mt-2 text-[clamp(2.25rem,5vw,4rem)] leading-[1]">Meme em figurinha, com IA</h1>
       <p className="mt-4 max-w-xl text-muted">Escolha um meme famoso, busque uma imagem na internet ou peça para a IA criar um a partir da sua ideia. Depois é só colocar som e receber no WhatsApp.</p>
-      <div className="mt-8 flex gap-2 overflow-x-auto" role="tablist" aria-label="Como fazer o meme">
+      <div className="mt-8 flex flex-wrap gap-2" role="tablist" aria-label="Como fazer o meme">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`shrink-0 rounded-full px-4 py-2.5 ring-1 ${tab === id ? 'bg-ink text-paper ring-ink' : 'ring-line hover:ring-ink'}`}>
             {label}

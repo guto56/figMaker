@@ -128,6 +128,8 @@ export default function Maker() {
 
   const onPicked = (p: Picked) => {
     setShowMemes(false)
+    // no celular a prévia fica lá em cima: volta para ela ver o meme escolhido
+    window.scrollTo({ top: 0, behavior: 'smooth' })
     if (p.kind === 'image' && !p.blob.type.includes('gif')) return setImage(p.blob, p.name)
     const type = p.blob.type && p.blob.type !== 'application/octet-stream' ? p.blob.type : 'video/mp4'
     const ext = type.includes('gif') ? 'gif' : type.includes('webm') ? 'webm' : type.includes('webp') ? 'webp' : 'mp4'
@@ -475,30 +477,21 @@ export default function Maker() {
           <div className="fade-in mt-6" key={tab}>
             {tab === 'origem' && (
               <div className="grid gap-6">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="panel flex cursor-pointer flex-col gap-1 p-5 transition hover:ring-ink">
-                    <span className="text-xl">{layers.length ? 'Mais imagens' : 'Imagens ou fotos'}</span>
-                    <span className="text-muted">{layers.length ? 'Entram junto com as que já estão na figurinha.' : 'Uma ou várias: lado a lado, uma sobre a outra ou do seu jeito.'}</span>
-                    <input type="file" accept="image/png,image/jpeg,image/webp,image/heic" multiple className="sr-only" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
+                <div className="grid gap-3">
+                  <label className="btn-main h-16 cursor-pointer text-lg">
+                    <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+                    {layers.length ? 'Adicionar mais fotos' : 'Enviar foto, vídeo ou GIF'}
+                    <input type="file" accept={layers.length ? 'image/*' : 'image/*,video/*'} multiple className="sr-only" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
                   </label>
-                  <label className="panel flex cursor-pointer flex-col gap-1 p-5 transition hover:ring-ink">
-                    <span className="text-xl">Vídeo ou GIF</span>
-                    <span className="text-muted">Vira figurinha animada. O som do vídeo já vem junto.</span>
-                    <input type="file" accept="video/*,image/gif" className="sr-only" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
-                  </label>
+                  <button className="btn-soft h-14 text-lg" onClick={() => setShowMemes(!showMemes)} aria-expanded={showMemes}>
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+                    {showMemes ? 'Fechar busca' : 'Buscar meme, GIF ou vídeo com som'}
+                  </button>
+                  <p className="text-center text-sm text-muted">
+                    {layers.length ? 'As novas fotos entram junto com as que já estão na figurinha.' : 'Foto vira figurinha (dá para juntar várias). Vídeo ou GIF vira figurinha animada, com o som do vídeo.'}
+                  </p>
                 </div>
-                <div className="panel p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-xl">Memes, GIFs e clips com som</h2>
-                      <p className="text-muted">Busque um meme real e use direto na figurinha.</p>
-                    </div>
-                    <button className="btn-soft" onClick={() => setShowMemes(!showMemes)} aria-expanded={showMemes}>
-                      {showMemes ? 'Fechar busca' : 'Buscar meme'}
-                    </button>
-                  </div>
-                  {showMemes && <div className="mt-4"><MemeSearch onPick={onPicked} /></div>}
-                </div>
+                {showMemes && <div className="panel p-5"><MemeSearch onPick={onPicked} /></div>}
               </div>
             )}
 
