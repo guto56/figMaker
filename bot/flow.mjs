@@ -48,6 +48,7 @@ const OPT = {
   aiDraw: '🎨 Desenhar com IA',
   moreIdeas: '🔁 Outras opções',
   changeText: '✏️ Mudar o texto',
+  addText: '🔤 Colocar texto',
   newIdea: '✍️ Mudar a ideia',
   drawAgain: '🔁 Desenhar de novo',
   useDrawing: '✅ Usar essa imagem',
@@ -270,6 +271,14 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       if (found.length) break
       const shorter = q.split(/\s+/).slice(0, n).join(' ')
       if (shorter !== q) found = await searchSounds(shorter).catch(() => [])
+    }
+    // "hino do internacional": som de outro time não serve; com palavra que distingue, só entra quem a tiver no título
+    const GENERIC = /^(hino|som|sons|audio|musica|barulho|voz|toque|meme|do|da|de|dos|das|o|a|os|as|e|com|um|uma|oficial|versao|completo)$/
+    const keys = norm(q).split(/\s+/).filter((w) => w.length >= 3 && !GENERIC.test(w))
+    if (keys.length) {
+      const hit = (it) => keys.some((k) => norm(it.title).includes(k))
+      const good = found.filter(hit)
+      found = good.length ? good : (await searchSounds(keys.join(' ')).catch(() => [])).filter(hit)
     }
     const mixed = []
     for (let i = 0; i < Math.max(tt.length, found.length); i++) {
@@ -731,9 +740,15 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       touch(s)
       real.forEach((x, i) => i !== first && addPending(s, x))
       const a = real[first]
-      // pedido completo com texto ("batman dizendo X, bom dia embaixo"): busca, põe o texto e mostra 3 prontas
+      // pediu som e a IA deixou escapar ("com áudio do hino do inter"): pega do próprio texto
+      const soundSaid = text.match(/\b(?:som|sons|[áa]udio|m[úu]sica|hino|barulho|voz|toque)\s+(?:d[aoe]s?\s+)?(.{3,60}?)\s*(?:[,.!]|$|\s+e\s+(?:com|sem|o|a)\b)/i)
+      if (a.type === 'find' && !s.pending.sound && !s.pending.noSound && soundSaid) {
+        const w = soundSaid[0].split(/\s+/)[0].toLowerCase()
+        s.pending.sound = (w === 'hino' ? 'hino ' : '') + soundSaid[1].replace(/^(d[aoe]s?)\s+/i, '')
+      }
+      // pedido completo (texto, som ou sem fundo junto): busca, mostra 3 prontas; escolheu, sai a figurinha
       const textA = real.find((x) => x.type === 'text' && ((x.top || '').trim() || (x.bottom || '').trim()))
-      if (a.type === 'find' && textA) {
+      if (a.type === 'find' && (textA || s.pending.sound || s.pending.bg === 'cut' || s.pending.noSound)) {
         delete s.pending.text
         return startCompose(sock, s, a, textA, text)
       }
@@ -1099,7 +1114,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   /* ---------- pedido completo ("batman dizendo X com bom dia embaixo"): busca, põe o texto, mostra 3 prontas ---------- */
   async function startCompose(sock, s, a, textA, said) {
     s.compose = true
-    applyText(s, textA)
+    if (textA) applyText(s, textA)
+    else Object.assign(s, { text: null, textPosition: 'bottom' })
     s.findEn = a.en || ''
     s.findGif = a.kind === 'gif'
     s.findType = a.kind === 'video' || a.kind === 'gif' ? 'video' : 'image'
@@ -1121,7 +1137,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const labels = page.map((it, i) => `${i + 1}. ${s.findType === 'video' && !s.findGif && !it.sound ? '🔇 ' : ''}${(it.title || (s.findType === 'video' ? 'Vídeo' : 'Imagem')).replace(/\s+/g, ' ')}`.slice(0, 60))
     const opts = [...labels]
     if (s.findItems.length > 3) opts.push(OPT.moreIdeas)
-    opts.push(OPT.changeText, OPT.newSearch)
+    opts.push(s.text ? OPT.changeText : OPT.addText, OPT.newSearch)
     s.prefetch ||= new Map()
     for (const it of page) if (it.page && !s.prefetch.has(it.page)) s.prefetch.set(it.page, tiktokDownload(it.page, 'video').then((r) => r.data).catch(() => null))
     await ask(sock, s, 'Escolha a figurinha', opts)
@@ -1299,7 +1315,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       case 'compose-pick': {
         if (!a) return
         if (a === OPT.newSearch) return askFindInput(sock, s)
-        if (a === OPT.changeText) {
+        if (a === OPT.changeText || a === OPT.addText) {
           s.stage = 'compose-text'
           return say(sock, jid, `✏️ *Digite o novo texto*\n_Uma linha vai embaixo. Duas linhas: em cima e embaixo._${BACK_HINT}`)
         }

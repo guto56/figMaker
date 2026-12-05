@@ -1183,6 +1183,7 @@ Ações (use só as que a pessoa pediu, na ordem):
 PEDIDOS COM PESSOA + FRASE (muito comum):
 - "do bolsonaro falando não tenho paz", "a do lula dizendo faz o L", "o faustão gritando errou": é o vídeo da pessoa falando a frase (o som vem do vídeo) → [{"type":"find","kind":"video","query":"<pessoa> <frase>","en":"<pessoa>"}]. Não mostre menu.
 - "<algo> com o som de <x>" (ex.: "neymar caindo com som de risada"): find do algo + {"type":"sound","query":"<x>"}.
+- "áudio", "música", "hino", "barulho", "voz", "toque" de algo = som: "figurinha do internacional com áudio do hino do internacional" → [find image "internacional escudo", {"type":"sound","query":"hino do internacional"}]. Nunca deixe o som de fora quando a pessoa pediu.
 TEXTO ESCRITO NA FIGURINHA (pedido completo de uma vez):
 - Se a pessoa diz um texto para ESCREVER ("com o texto X", "escrito X", "X embaixo", "X em cima", "legenda X", "colocar X") → find + {"type":"text"} juntos, na mesma resposta.
 - "<personagem/pessoa> dizendo/falando <frase>" quando a frase NÃO é um meme famoso daquela pessoa (frase inventada, personagem de ficção, desenho, animal) ou quando também pediu texto escrito: a frase vira texto da figurinha e a busca é só o personagem (com o jeito/ação, se disse). Com outro texto embaixo: frase em "top", o outro em "bottom". Sem outro texto: frase em "bottom".

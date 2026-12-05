@@ -115,7 +115,14 @@ function selfUpdate() {
 function sendLogs(since) {
   if (!/^(-\d{1,4}(min|h)|\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?|\d{2}:\d{2})$/.test(since)) return
   execFile('sudo', ['-n', 'journalctl', '-u', 'zapfig-bot', '--since', since, '--no-pager', '-o', 'short-iso'], { maxBuffer: 20 * 1024 * 1024, timeout: 60_000 }, (e, out, errOut) => {
-    const lines = String(out || errOut || e?.message || '').split('\n').filter((l) => !l.includes(' DUMP '))
+    // a biblioteca de criptografia imprime as sessões (com chaves) no log: essas linhas nunca saem do servidor
+    let secret = false
+    const lines = String(out || errOut || e?.message || '').split('\n').filter((l) => {
+      if (/Closing session|Removing old closed session|Closing open session|SessionEntry \{/.test(l)) secret = true
+      if (!secret) return !l.includes(' DUMP ')
+      if (/: \}$/.test(l)) secret = false // fim do bloco (a chave fechando sozinha)
+      return false
+    })
     const text = lines.slice(-1500).join('\n')
     api('/api/bot/logs', { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: text }).catch(() => {})
   })
