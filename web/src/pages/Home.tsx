@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AdBanner } from '../components/Ad'
 import { BotCta } from '../components/BotCta'
 import { SoundIcon, StickerTile, useSound } from '../components/StickerTile'
 import { StickerDialog } from '../components/StickerDialog'
@@ -37,6 +38,16 @@ const kinds = [
   { id: 'seed-drake', title: 'Figurinha de imagem', text: 'Uma foto ou print vira figurinha com fundo removido, contorno branco e texto de meme.' },
   { id: 'seed-kirby-ok', title: 'Figurinha animada', text: 'Um trecho de vídeo ou GIF vira WebP animada de até 10 segundos, comprimida para caber em 500 KB.' },
   { id: 'seed-macaco-disfarcando', title: 'Figurinha com som', text: 'Grave sua voz, envie um MP3 ou use o áudio do próprio vídeo. Sai em Opus, o formato que o WhatsApp toca.' },
+]
+
+const faq = [
+  { q: 'O Zapfig é grátis?', a: 'Sim. No site você faz quantas figurinhas quiser, sem cadastro. O robô do WhatsApp tem algumas grátis por dia e, se quiser mais no mesmo dia, um plano por Pix.' },
+  { q: 'Como faço uma figurinha com som?', a: 'Escolha uma foto, GIF ou vídeo, toque em Som e grave sua voz, envie um áudio ou escolha um som de meme. A figurinha chega no WhatsApp junto com o áudio: toque nela para ouvir.' },
+  { q: 'Como fazer figurinha animada?', a: 'Envie um vídeo ou GIF e escolha o trecho de até 10 segundos. O Zapfig comprime para menos de 500 KB, o limite do WhatsApp, e mantém o movimento.' },
+  { q: 'Como tirar o fundo da foto?', a: 'No editor, toque em Tirar fundo. O recorte é feito no seu próprio celular ou computador, em poucos segundos, e a figurinha ganha um contorno branco.' },
+  { q: 'Preciso instalar algum aplicativo?', a: 'Não. Tudo funciona no navegador do celular ou do computador. A figurinha pronta chega numa conversa do WhatsApp e você só toca nela e favorita.' },
+  { q: 'Minhas fotos ficam salvas em algum lugar?', a: 'Não. As fotos e vídeos são processados no seu aparelho. Só a figurinha pronta é enviada, e só quando você pede para receber no WhatsApp.' },
+  { q: 'Por que aparece um anúncio antes do código?', a: 'Os anúncios pagam o servidor e mantêm o site grátis. São poucos segundos e depois o código aparece.' },
 ]
 
 const steps = [
@@ -112,6 +123,8 @@ export default function Home() {
         </div>
       </section>
 
+      <AdBanner className="pt-16" />
+
       <div className="wrap pt-20">
         <BotCta />
       </div>
@@ -127,6 +140,23 @@ export default function Home() {
           <div className="grid grid-cols-3 gap-3">
             {SEED.slice(0, 6).map((s) => <StickerTile key={s.id} sticker={s} onOpen={setOpen} />)}
           </div>
+        </div>
+      </section>
+      <section className="wrap grid gap-10 pb-10 lg:grid-cols-[0.8fr_1.2fr]" aria-labelledby="faq">
+        <div>
+          <h2 id="faq" className="text-[clamp(2rem,4vw,3.25rem)] leading-[1.02]">Perguntas frequentes</h2>
+          <p className="mt-4 max-w-sm text-muted">Tudo sobre figurinhas de WhatsApp com som, animadas e sem fundo. Passo a passo completo em <Link to="/como-usar" className="underline">Como usar</Link>.</p>
+        </div>
+        <div className="grid gap-px overflow-hidden rounded-xl2 bg-line ring-1 ring-line">
+          {faq.map((f) => (
+            <details key={f.q} className="group bg-bg p-5 open:bg-paper">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-lg">
+                {f.q}
+                <span className="text-muted transition group-open:rotate-45" aria-hidden="true">+</span>
+              </summary>
+              <p className="mt-3 text-muted">{f.a}</p>
+            </details>
+          ))}
         </div>
       </section>
       <StickerDialog sticker={open} onClose={() => setOpen(null)} />

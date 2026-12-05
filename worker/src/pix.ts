@@ -3,9 +3,9 @@
 // iguais aos que nós criamos). Aviso de webhook, comprovante em foto ou "paguei" não liberam nada sozinhos.
 
 export const PLANS = {
-  day: { amount: 0.05, days: 1, label: '1 dia sem limite' },
-  week: { amount: 0.25, days: 7, label: '7 dias sem limite' },
-  month: { amount: 0.99, days: 30, label: '30 dias sem limite' },
+  day: { amount: 0.99, days: 1, label: '1 dia sem limite' },
+  week: { amount: 2.49, days: 7, label: '7 dias sem limite' },
+  month: { amount: 4.9, days: 30, label: '30 dias sem limite' },
   // só para o dono testar (o robô nunca oferece): 1 centavo, 1 hora
   test: { amount: 0.01, days: 1 / 24, label: 'teste (1 hora sem limite)' },
 } as const

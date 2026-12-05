@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import Home from './pages/Home'
+import { Privacy, Terms } from './pages/Legal'
 
 const Maker = lazy(() => import('./pages/Maker'))
 const Memes = lazy(() => import('./pages/Memes'))
@@ -35,6 +36,8 @@ export default function App() {
             <Route path="p/:id" element={<PackPage />} />
             <Route path="pacote/novo" element={<PackBuilder />} />
             <Route path="robo" element={<RobotPage />} />
+            <Route path="privacidade" element={<Privacy />} />
+            <Route path="termos" element={<Terms />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

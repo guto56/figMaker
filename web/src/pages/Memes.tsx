@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Ad } from '../components/Ad'
+import { ADS } from '../lib/ads'
 import { aiImage, aiMeme, searchImages, searchMedia, type AiMeme, type MediaItem, type WebImage } from '../lib/api'
 import { drawText } from '../lib/compose'
 
@@ -322,6 +324,7 @@ export default function Memes() {
         {tab === 'famosos' && <FamousTab />}
         {tab === 'imagem' && <ImageTab />}
       </div>
+      <Ad slot={ADS.bannerSlot} className="mt-12" minHeight={90} />
     </section>
   )
 }

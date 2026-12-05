@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createSend, sendConfig, type SendTicket } from '../lib/api'
+import { ADS, adsOn } from '../lib/ads'
+import { Ad } from './Ad'
 
 type Props = {
   kind: 'static' | 'animated'
@@ -22,14 +24,36 @@ export function ReceiveWhatsApp({ kind, hasSound, getFiles, className = '' }: Pr
   const [busy, setBusy] = useState(false)
   const [ticket, setTicket] = useState<SendTicket | null>(null)
   const [err, setErr] = useState('')
+  const [wait, setWait] = useState(0) // segundos que faltam na tela "ficando pronta"
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = setTimeout(() => setWait((w) => w - 1), 1000)
+    return () => clearTimeout(t)
+  }, [wait])
   useEffect(() => {
     sendConfig().then(setEnabled)
   }, [])
   if (!enabled) return null
 
+  const withAd = adsOn()
+  const total = Math.max(3, ADS.waitSeconds)
+
   const go = async () => {
     setBusy(true)
     setErr('')
+    if (withAd) {
+      // tela "Sua figurinha está ficando pronta" com anúncio; o código sai quando o tempo acaba
+      setWait(total)
+      try {
+        setTicket(await createSend({ kind, ...(await getFiles()) }))
+      } catch (e) {
+        setWait(0)
+        setErr((e as Error).message || 'Não deu para preparar. Tente de novo.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     // abre a aba já no clique (senão o celular bloqueia) e manda para o WhatsApp quando o código ficar pronto
     const win = window.open('', '_blank')
     try {
@@ -45,20 +69,37 @@ export function ReceiveWhatsApp({ kind, hasSound, getFiles, className = '' }: Pr
     }
   }
 
+  const waiting = withAd && (wait > 0 || (busy && !ticket))
+  const shownTicket = waiting ? null : ticket
+
   return (
     <div className={`grid gap-3 ${className}`}>
-      {!ticket && (
+      {waiting && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-4" role="dialog" aria-modal="true" aria-labelledby="zf-wait">
+          <div className="pop-in grid w-full max-w-md gap-4 rounded-xl2 bg-bg p-5 shadow-xl">
+            <p id="zf-wait" className="text-center text-xl">Sua figurinha está ficando pronta…</p>
+            <div className="h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
+              <div className="h-full bg-[#1f7a4d] transition-[width] duration-1000 ease-linear" style={{ width: `${Math.round(((total - Math.max(0, wait)) / total) * 100)}%` }} />
+            </div>
+            <Ad slot={ADS.waitSlot} minHeight={250} />
+            <p className="text-center text-sm text-muted" aria-live="polite">
+              {wait > 0 ? `O código aparece em ${wait} s` : 'Quase lá…'}
+            </p>
+          </div>
+        </div>
+      )}
+      {!shownTicket && !waiting && (
         <button className="nudge btn h-14 w-full bg-[#1f7a4d] px-6 text-[17px] text-paper hover:bg-[#17603c]" onClick={go} disabled={busy}>
           {busy ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-paper/40 border-t-paper" aria-hidden="true" /> : <WhatsAppIcon />}
           {busy ? 'Preparando…' : 'Receber no meu WhatsApp'}
         </button>
       )}
-      {!ticket && !busy && (
+      {!shownTicket && !busy && !waiting && (
         <p className="text-center text-sm text-muted">
           {hasSound ? 'Chega no seu WhatsApp já com o som. Sem baixar nada.' : 'Chega no seu WhatsApp em segundos. Sem baixar nada.'}
         </p>
       )}
-      {ticket && (
+      {shownTicket && ticket && (
         <div className="pop-in grid gap-3 rounded-xl2 bg-[#e7f3ec] p-4 ring-1 ring-[#b9dcc8]" role="status">
           <p className="flex items-center gap-2 font-medium text-[#17603c]">
             <span className="check-draw inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1f7a4d] text-paper" aria-hidden="true">
@@ -67,7 +108,7 @@ export function ReceiveWhatsApp({ kind, hasSound, getFiles, className = '' }: Pr
             Falta só um toque
           </p>
           <ol className="grid gap-1.5 text-[15px]">
-            <li>1. O WhatsApp abriu com a mensagem <span className="mono rounded bg-paper px-1.5 py-0.5">{ticket.text}</span></li>
+            <li>1. {withAd ? 'Toque no botão verde: o WhatsApp abre' : 'O WhatsApp abriu'} com a mensagem <span className="mono rounded bg-paper px-1.5 py-0.5">{ticket.text}</span></li>
             <li>2. Toque em <b>enviar</b> ➤</li>
             <li>3. A figurinha chega em segundos{hasSound ? '. Toque nela para ouvir o som' : ''}.</li>
           </ol>

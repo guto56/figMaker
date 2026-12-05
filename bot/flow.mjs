@@ -1,6 +1,6 @@
 // Conversa para criar figurinha direto no WhatsApp:
 // foto/vídeo/GIF → texto? (digitado direto) → som? (meu áudio ou som de meme digitado, com prévia) → figurinha.
-// No limite do dia: continuar no site (grátis) ou Pix de centavos para ficar sem limite.
+// No limite do dia: continuar no site (grátis) ou Pix para ficar sem limite.
 // As escolhas são feitas tocando em enquetes; responder com o número ou o texto da opção também vale.
 import { downloadMediaMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
 import sharp from 'sharp'
@@ -55,9 +55,9 @@ const OPT = {
   useNewSound: '🔊 Só o som dela',
   keepOld: '↩️ Continuar a anterior',
   paySite: '🌐 Continuar no site (grátis)',
-  payDay: '⚡ 1 dia sem limite · R$ 0,05',
-  payWeek: '📅 7 dias sem limite · R$ 0,25',
-  payMonth: '🗓️ 30 dias sem limite · R$ 0,99',
+  payDay: '⚡ 1 dia sem limite · R$ 0,99',
+  payWeek: '📅 7 dias sem limite · R$ 2,49',
+  payMonth: '🗓️ 30 dias sem limite · R$ 4,90',
 }
 const PAY_PLAN = { [OPT.payDay]: 'day', [OPT.payWeek]: 'week', [OPT.payMonth]: 'month' }
 const PAID_WORDS = /\b(paguei|pago|ja paguei|já paguei|fiz o pix|fiz pix|mandei o pix|transferi|comprovante|caiu|pagamento)\b/i
@@ -432,7 +432,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         await say(sock, jid,
           `✅ *Pronto!*${numbered ? ` Figurinha *#${num}*` : ''}\n\n⭐ Para guardar: toque e segure → *Favoritar*${s.audio ? '\n🔊 Para ouvir: toque nela' : ''}` +
           (numbered ? `\n🔁 Sumiu ou ficou sem som? Mande *#${num}*` : '') + '\n\n' +
-          (left === Infinity ? '📷 Quer outra? Mande outra foto ou vídeo.' : left > 0 ? `📷 Quer outra? Mande outra foto ou vídeo (faltam ${left} hoje).` : `Essas foram as ${DAILY_LIMIT} grátis de hoje.${pix ? '\nPara fazer mais agora, mande *pix* (a partir de 5 centavos) ou use o site grátis: ' + SITE : ' Amanhã tem mais! No site é à vontade: ' + SITE}`) +
+          (left === Infinity ? '📷 Quer outra? Mande outra foto ou vídeo.' : left > 0 ? `📷 Quer outra? Mande outra foto ou vídeo (faltam ${left} hoje).` : `Essas foram as ${DAILY_LIMIT} grátis de hoje.${pix ? '\nPara fazer mais agora, mande *pix* (a partir de R$ 0,99) ou use o site grátis: ' + SITE : ' Amanhã tem mais! No site é à vontade: ' + SITE}`) +
           '\n\n_feito por Augusto Luiz_')
       } catch (e) {
         log.error?.('falha ao gerar', e?.message)

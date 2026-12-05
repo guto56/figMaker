@@ -26,7 +26,7 @@ Atualizado em 30/11/2026.
 
 ## Dinheiro (sem cobrar)
 1. **Pix no limite do robô (Mercado Pago):** feito no código (1 dia R$ 0,05, 7 dias R$ 0,25, 30 dias R$ 0,99). Falta o Access Token de produção do Mercado Pago (secret `MP_ACCESS_TOKEN`).
-2. **Google AdSense** no site: espaços na galeria e na tela de resultado; precisa de aprovação do Google.
+2. **Google AdSense** no site: código pronto (espera de 10 s com anúncio antes do código, faixas na home e em memes, anúncios automáticos, privacidade, termos e FAQ). Falta: conta aprovada e IDs em web/.env.production (VITE_ADSENSE_CLIENT, VITE_ADSENSE_SLOT_WAIT, VITE_ADSENSE_SLOT_BANNER) + public/ads.txt.
 3. **Pacotes patrocinados** por lojas e influenciadores locais.
 4. Futuro: "ilimitado no robô" por assinatura via Pix.
 

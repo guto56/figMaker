@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { loadAds } from '../lib/ads'
 
 const links = [
   { to: '/robo', label: 'Robô no WhatsApp' },
@@ -19,6 +20,8 @@ export function Logo() {
 export function Layout() {
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
+  // anúncios automáticos do AdSense (rodapé fixo e vinheta entre páginas), se a conta estiver configurada
+  useEffect(() => loadAds(), [])
   useEffect(() => {
     setOpen(false)
     window.scrollTo(0, 0)
@@ -71,6 +74,8 @@ export function Layout() {
             <Link to="/memes" className="btn-ghost">Memes com IA</Link>
             <Link to="/como-usar" className="btn-ghost">Como usar</Link>
             <Link to="/robo" className="btn-ghost">Robô no WhatsApp</Link>
+            <Link to="/privacidade" className="btn-ghost">Privacidade</Link>
+            <Link to="/termos" className="btn-ghost">Termos de uso</Link>
           </nav>
         </div>
         <div className="wrap pb-8 text-sm text-muted">
