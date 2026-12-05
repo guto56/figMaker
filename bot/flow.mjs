@@ -132,7 +132,7 @@ async function download(sock, m) {
   return Buffer.concat(chunks)
 }
 
-// fila: uma figurinha gerada por vez (a máquina é pequena)
+// fila: uma figurinha gerada por vez
 let queue = Promise.resolve()
 let waiting = 0
 
@@ -1200,7 +1200,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (a === OPT.back) return askQuick(sock, s)
         if (a !== OPT.cutBg) return askText(sock, s)
         s.stage = 'cutting'
-        await say(sock, jid, '✂️ Tirando o fundo… (uns segundos)')
+        await say(sock, jid, '✂️ Tirando o fundo… (uns 15 segundos)')
         let cut = false
         const job = queue.then(async () => {
           try {

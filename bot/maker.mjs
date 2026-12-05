@@ -64,20 +64,20 @@ export async function makeSticker(o) {
     await writeFile(input, o.data)
     const text = await textFilter(dir, o.text, o.textPosition)
     // imagem e GIF: inteiros com fundo transparente; vídeo: recorte quadrado no centro
-    const fit = 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000'
-    const crop = 'scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba'
+    const fit = 'scale=512:512:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000'
+    const crop = 'scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512,format=rgba'
 
     if (o.kind === 'image') {
-      for (const q of [85, 75, 65, 55, 45, 35, 25]) {
-        await ffmpeg(['-i', input, '-vf', `${fit}${text}`, '-frames:v', '1', '-c:v', 'libwebp', '-quality', String(q), '-lossless', '0', output])
+      for (const q of [92, 85, 78, 70, 60, 50, 40, 30, 20]) {
+        await ffmpeg(['-i', input, '-vf', `${fit}${text}`, '-frames:v', '1', '-c:v', 'libwebp', '-quality', String(q), '-lossless', '0', '-compression_level', '6', output])
         if ((await stat(output)).size <= 100 * 1024) break
       }
       return { webp: await readFile(output), kind: 'static' }
     }
 
     const base = o.kind === 'video' ? crop : fit
-    // tenta a melhor qualidade; se passar de 490 KB, pula direto para o degrau que deve caber (máquina pequena)
-    const ladder = [[12, 55], [10, 45], [10, 35], [8, 28], [8, 20], [6, 15], [5, 10], [4, 5]]
+    // tenta a melhor qualidade; se passar de 490 KB, pula direto para o degrau que deve caber
+    const ladder = [[15, 65], [12, 55], [10, 45], [10, 35], [8, 28], [8, 20], [6, 15], [5, 10], [4, 5]]
     const LIMIT = 490 * 1024
     for (let i = 0; i < ladder.length; i++) {
       const [fps, q] = ladder[i]
@@ -87,7 +87,7 @@ export async function makeSticker(o) {
       if (size <= LIMIT) break
       if (i === 0) {
         const r = LIMIT / size
-        i = r > 0.7 ? 0 : r > 0.5 ? 1 : r > 0.35 ? 2 : r > 0.25 ? 3 : r > 0.18 ? 4 : 5
+        i = r > 0.75 ? 0 : r > 0.55 ? 1 : r > 0.4 ? 2 : r > 0.28 ? 3 : r > 0.2 ? 4 : r > 0.14 ? 5 : 6
       }
     }
     return { webp: await readFile(output), kind: 'animated' }

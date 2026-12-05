@@ -19,6 +19,7 @@ import { rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
+import { warmCutout } from './cutout.mjs'
 import { isIgnored, setExtraUnlimited, setIgnored, setPaid } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
@@ -436,3 +437,4 @@ async function start() {
 }
 
 start()
+warmCutout()
