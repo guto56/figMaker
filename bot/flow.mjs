@@ -6,6 +6,7 @@ import { downloadMediaMessage, jidNormalizedUser } from '@whiskeysockets/baileys
 import sharp from 'sharp'
 import { DAILY_LIMIT, consume, paidUntil, remaining, setPaid } from './limits.mjs'
 import { cutoutAvailable, removeBackground } from './cutout.mjs'
+import { tiktokDownload } from './tiktok.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
 import { track } from './users.mjs'
@@ -205,6 +206,10 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
   async function loadSound(item) {
+    if (!item.url && item.page) {
+      const { data, ext } = await tiktokDownload(item.page, 'audio')
+      return toStickerAudio(data, ext, STICKER_AUDIO_MAX)
+    }
     const r = await fetch(SITE + item.url)
     if (!r.ok) throw new Error('não baixou o som')
     return toStickerAudio(Buffer.from(await r.arrayBuffer()), 'mp3', STICKER_AUDIO_MAX)
@@ -213,7 +218,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   /** Busca completa; se não achar, tenta só as primeiras palavras ("faustão errou feio" → "faustão errou"). */
   async function findSounds(q) {
     // TikTok primeiro (o som dos vídeos), intercalado com os botões do MyInstants
-    const tt = memeAi?.tiktok ? (await memeAi.tiktok(q).catch(() => [])).filter((it) => it.audio).map((it) => ({ title: it.title, url: it.audio })) : []
+    const tt = memeAi?.tiktok ? (await memeAi.tiktok(q).catch(() => [])).filter((it) => it.audio || it.page).map((it) => ({ title: it.title, url: it.audio, page: it.page })) : []
     let found = await searchSounds(q).catch(() => [])
     for (const n of [3, 2, 1]) {
       if (found.length) break
@@ -250,11 +255,12 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       }
     }
     const page = []
+    // carrega em paralelo (o TikTok leva uns segundos cada); os que falharem são pulados
     while (page.length < 3 && s.found?.length && s.foundIdx < s.found.length) {
-      const item = s.found[s.foundIdx++]
-      try {
-        page.push({ item, ogg: await loadSound(item) })
-      } catch { /* não carregou: pula */ }
+      const batch = s.found.slice(s.foundIdx, s.foundIdx + 3 - page.length)
+      s.foundIdx += batch.length
+      const got = await Promise.all(batch.map((item) => loadSound(item).then((ogg) => ({ item, ogg })).catch(() => null)))
+      page.push(...got.filter(Boolean))
     }
     if (!page.length) {
       s.stage = 'search-input'
@@ -901,7 +907,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const tiles = []
     for (const u of urls) {
       try {
-        const r = await fetch(SITE + u)
+        const r = await fetch(u.startsWith('https://') ? u : SITE + u, { signal: AbortSignal.timeout(15_000) })
         if (!r.ok) throw new Error('imagem')
         tiles.push(await sharp(Buffer.from(await r.arrayBuffer()), { animated: false, limitInputPixels: 40_000_000 }).resize(512, 512, { fit: 'cover' }).png().toBuffer())
       } catch {
@@ -924,7 +930,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await say(sock, s.jid, '⏬ Baixando…')
     // o arquivo original às vezes bloqueia download; aí usa a miniatura (a mesma que apareceu na lista)
     let data
-    for (const u of [item.full, s.findType === 'video' ? null : item.thumb].filter(Boolean)) {
+    if (item.page) data = await tiktokDownload(item.page, 'video').then((r) => r.data).catch(() => null)
+    for (const u of data ? [] : [item.full, s.findType === 'video' ? null : item.thumb].filter(Boolean)) {
       try {
         const r = await fetch(SITE + u, { signal: AbortSignal.timeout(20_000) })
         if (!r.ok) throw new Error('baixar')

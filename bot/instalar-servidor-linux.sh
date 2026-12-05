@@ -43,6 +43,7 @@ npm ci --omit=dev
 # modelos para tirar o fundo da foto (rembg): silueta (melhor) e u2netp (reserva, mais leve)
 mkdir -p models
 [ -s models/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx ] || curl -fsSL -o models/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx || true
+mkdir -p bin && [ -x bin/yt-dlp ] || { curl -fsSL -o bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux$( [ "$(uname -m)" = aarch64 ] && echo _aarch64)" && chmod +x bin/yt-dlp; } || true
 [ -s models/silueta.onnx ] || curl -fsSL -o models/silueta.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx || true
 [ -s models/u2netp.onnx ] || curl -fsSL -o models/u2netp.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx || true
 umask 077

@@ -165,7 +165,7 @@ async function klipy(env: Env, url: URL) {
 }
 
 /* ---------------- TikTok (pelo tikwm): vídeos com som e o áudio de cada um ---------------- */
-type TikItem = { id: string; title: string; thumb: string; full: string; audio: string | null; audioTitle: string; duration: number }
+type TikItem = { id: string; title: string; thumb: string; full: string; audio: string | null; audioTitle: string; duration: number; page?: string }
 const TIKWM = 'https://www.tikwm.com'
 const absTik = (u?: string) => (!u ? '' : u.startsWith('http') ? u : `${TIKWM}${u.startsWith('/') ? '' : '/'}${u}`)
 function tikItem(v: any): TikItem | null {
@@ -216,13 +216,16 @@ async function tiktok(req: Request, env: Env, url: URL) {
         signal: AbortSignal.timeout(12_000),
       })
       const d: any = await r.json()
-      const links = [...new Set((d.organic ?? []).map((o: any) => String(o.link || '')).filter((l: string) => /^https:\/\/(www\.)?tiktok\.com\/@[^/]+\/video\/\d+/.test(l)))].slice(0, 6) as string[]
-      for (const link of links) {
-        const rr = await fetch(`${TIKWM}/api/?url=${encodeURIComponent(link)}&hd=0`, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(10_000) }).catch(() => null)
-        const dd: any = rr ? await rr.json().catch(() => null) : null
-        const it = dd?.code === 0 ? tikItem({ ...dd.data, video_id: dd.data?.id }) : null
-        if (it) items.push(it)
-        await new Promise((res) => setTimeout(res, 1100)) // o tikwm grátis aceita 1 pedido por segundo
+      // o tikwm passou a bloquear (tela anti-robô): devolve só os links; o robô baixa com o yt-dlp
+      const seen = new Set<string>()
+      for (const o of d.organic ?? []) {
+        const link = String(o.link || '').split('?')[0]
+        const id = link.match(/^https:\/\/(?:www\.)?tiktok\.com\/@[^/]+\/video\/(\d+)/)?.[1]
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        const title = String(o.title || '').replace(/\s*[|·-]\s*TikTok.*$/i, '').replace(/^TikTok\s*[·-]\s*/i, '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'TikTok'
+        items.push({ id: `tt-${id}`, title, thumb: '', full: '', audio: null, audioTitle: '', duration: 0, page: link })
+        if (items.length >= 8) break
       }
     } catch (e) {
       console.error('tiktok serper', (e as Error).message)

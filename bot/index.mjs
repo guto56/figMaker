@@ -20,6 +20,7 @@ import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
 import { warmCutout } from './cutout.mjs'
+import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
 import { isIgnored, setExtraUnlimited, setIgnored, setPaid } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
@@ -219,6 +220,7 @@ async function aiReply(stage, text) {
   return (await r.json().catch(() => ({}))).reply || null
 }
 // memes e imagens por IA (o site guarda as chaves e os limites)
+const ttCache = new Map() // busca do TikTok → resultados (6 h): poupa o Google (Serper)
 const memeAi = {
   async meme(idea) {
     const r = await api('/api/ai/meme', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idea }) })
@@ -233,15 +235,28 @@ const memeAi = {
     if (!r.ok) throw new Error(d.error || 'busca indisponível')
     return (d.items || []).map((it) => ({ title: it.title, thumb: it.thumb || it.image, full: it.image }))
   },
-  // TikTok primeiro (vídeos com som e o áudio de cada um); se não achar, clipes e GIFs do KLIPY
+  // TikTok primeiro (o site acha os links; o yt-dlp baixa aqui); se não achar, clipes e GIFs do KLIPY
   async tiktok(q) {
+    const key = q.toLowerCase().trim()
+    const hit = ttCache.get(key)
+    if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.items
     const r = await api(`/api/media/tiktok?q=${encodeURIComponent(q)}`)
     const d = await r.json().catch(() => ({}))
-    return d.items || []
+    // links sem arquivo só servem se o yt-dlp estiver instalado
+    const items = (d.items || []).filter((it) => it.full || (it.page && tiktokReady()))
+    if (items.length) ttCache.set(key, { at: Date.now(), items })
+    if (ttCache.size > 500) ttCache.delete(ttCache.keys().next().value)
+    return items
   },
   async videos(q) {
     const tt = await memeAi.tiktok(q).catch(() => [])
-    if (tt.length) return tt.map((it) => ({ title: it.title, thumb: it.thumb, full: it.full, sound: true }))
+    const direct = tt.filter((it) => it.full).map((it) => ({ title: it.title, thumb: it.thumb, full: it.full, sound: true }))
+    if (direct.length) return direct
+    // só links: busca miniatura e duração de cada um (em paralelo)
+    const info = await tiktokInfo(tt.filter((it) => it.page).map((it) => it.page)).catch(() => [])
+    const vids = info.filter((it) => it.thumb && (!it.duration || it.duration <= 180))
+      .map((it) => ({ title: tt.find((x) => x.page === it.page)?.title || it.title, thumb: it.thumb, page: it.page, sound: true }))
+    if (vids.length) return vids
     for (const type of ['clips', 'gifs']) {
       const r = await api(`/api/media/klipy?type=${type}&q=${encodeURIComponent(q)}`)
       const d = await r.json().catch(() => ({}))
@@ -438,3 +453,4 @@ async function start() {
 
 start()
 warmCutout()
+setupTiktok()
