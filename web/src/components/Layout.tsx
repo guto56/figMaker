@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { loadAds } from '../lib/ads'
+import { loadAds, loadMonetag } from '../lib/ads'
 
 const links = [
   { to: '/robo', label: 'Robô no WhatsApp' },
@@ -21,7 +21,10 @@ export function Layout() {
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
   // anúncios automáticos do AdSense (rodapé fixo e vinheta entre páginas), se a conta estiver configurada
-  useEffect(() => loadAds(), [])
+  useEffect(() => {
+    loadAds()
+    loadMonetag()
+  }, [])
   useEffect(() => {
     setOpen(false)
     window.scrollTo(0, 0)

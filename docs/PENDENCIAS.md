@@ -27,7 +27,7 @@ Atualizado em 30/11/2026.
 ## Dinheiro (sem cobrar)
 1. **Pix no limite do robô (Mercado Pago):** no ar. Preços: 1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90.
 2. **Google AdSense** no site: código pronto (espera de 10 s com anúncio antes do código, faixas na home e em memes, anúncios automáticos, privacidade, termos e FAQ). ID da conta, ads.txt e código de verificação prontos. Falta: aprovação do Google e os 2 blocos (VITE_ADSENSE_SLOT_WAIT, VITE_ADSENSE_SLOT_BANNER em web/.env.production); depois ligar o Offerwall (vídeo para liberar o código).
-   - **Monetag** (só até o AdSense aprovar): arquivo de verificação em web/public/sw.js (zona 12429253). Falta: verificar no painel e mandar o código da zona Vignette Banner; desligar quando o AdSense aprovar.
+   - **Monetag** (só até o AdSense aprovar): arquivo de verificação em web/public/sw.js (zona 12429253). Vignette (zona 12429397) ligada pelo web/.env.production; enquanto ligada, o CSP libera scripts/frames https. Ao aprovar o AdSense: apagar VITE_MONETAG_* e voltar o CSP (script-src, frame-src e connect-src sem "https:").
 3. **Pacotes patrocinados** por lojas e influenciadores locais.
 4. **Plano para grupos:** o robô entra no grupo e todos os membros usam sem limite, R$ 9,90/mês por Pix (cobrança e liberação pelo ID do grupo, renovação mensal).
 

@@ -42,3 +42,16 @@ export function loadAds() {
   s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(ADS.client)}`
   document.head.appendChild(s)
 }
+
+const MONETAG_ZONE = (env.VITE_MONETAG_VIGNETTE_ZONE || '').trim()
+const MONETAG_SRC = (env.VITE_MONETAG_VIGNETTE_SRC || '').trim()
+let monetag = false
+/** Vinheta do Monetag (tela cheia ao trocar de página). Só enquanto o AdSense não aprova. */
+export function loadMonetag() {
+  if (monetag || !MONETAG_ZONE || !/^https:\/\/[a-z0-9.-]+\//.test(MONETAG_SRC)) return
+  monetag = true
+  const s = document.createElement('script')
+  s.dataset.zone = MONETAG_ZONE
+  s.src = MONETAG_SRC
+  document.body.appendChild(s)
+}
