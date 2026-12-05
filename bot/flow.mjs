@@ -672,7 +672,9 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       const a = real[first]
       // desenho só quando a pessoa pediu desenho; meme por IA só quando falou "meme" ou contou uma situação.
       // O resto ("jacaré dançando") é busca de imagem ou vídeo.
-      const askedDraw = /\b(desenh\w*|ilustr\w*|(gera|gere|gerar|cria|crie|criar|faz|faça|fazer) (uma |um )?(imagem|desenho|arte))\b/i.test(text)
+      // "faz pra mim uma figurinha escrito boa noite com corações e flores": descreve uma cena nova → desenho
+      const makeFig = /\b(faz|faça|faca|fazer|cria|crie|criar|gera|gere|gerar|monta|monte|montar)\b(\s+(pra|para)\s+mim|\s+me)?\s+(uma |um )?(figurinha|figura|sticker)\b/i.test(text) && /\b(escrit[oa]|com|no fundo|de fundo|brilh\w*)\b/i.test(text)
+      const askedDraw = makeFig || /\b(desenh\w*|ilustr\w*|(gera|gere|gerar|cria|crie|criar|faz|faça|fazer) (uma |um )?(imagem|desenho|arte))\b/i.test(text)
       const askedMeme = /\bmemes?\b/i.test(text) || norm(text).split(/\s+/).length > 5
       if ((a.type === 'draw' && !askedDraw) || (a.type === 'meme' && !askedMeme)) return startFind(sock, s, text)
       return a.type === 'meme' ? memeFromIdea(sock, s, a.idea || text) : drawFromIdea(sock, s, a.prompt || text)
@@ -924,14 +926,24 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   /** Baixa o escolhido e segue o caminho normal (foto: fundo, texto, som; vídeo/GIF: texto, som). */
   async function useFound(sock, s, item) {
     await say(sock, s.jid, '⏬ Baixando…')
+    // o arquivo original às vezes bloqueia download; aí usa a miniatura (a mesma que apareceu na lista)
     let data
-    try {
-      const r = await fetch(SITE + item.full)
-      if (!r.ok) throw new Error('baixar')
-      data = Buffer.from(await r.arrayBuffer())
-      if (data.length > MAX_MEDIA) throw new Error('grande')
-    } catch {
-      return say(sock, s.jid, '⚠️ Não consegui baixar esse. Escolha outro.')
+    for (const u of [item.full, s.findType === 'video' ? null : item.thumb].filter(Boolean)) {
+      try {
+        const r = await fetch(SITE + u, { signal: AbortSignal.timeout(20_000) })
+        if (!r.ok) throw new Error('baixar')
+        const b = Buffer.from(await r.arrayBuffer())
+        if (b.length > MAX_MEDIA || b.length < 200) throw new Error('tamanho')
+        data = b
+        break
+      } catch {
+        /* tenta o próximo */
+      }
+    }
+    if (!data) {
+      s.stage = 'find-pick'
+      await say(sock, s.jid, '⚠️ Não consegui baixar esse. Escolha outro 👇')
+      return askFindPick(sock, s, false)
     }
     const head = data.subarray(0, 12).toString('latin1')
     let media
