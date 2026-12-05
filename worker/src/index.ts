@@ -1403,7 +1403,7 @@ async function botBroadcast(req: Request, env: Env) {
     return json({ id: job?.id, total: job?.numbers?.length ?? 0, status: hb?.broadcast ?? null })
   }
   if (req.method !== 'POST') return err('Método não permitido.', 405)
-  const body = (await req.json().catch(() => ({}))) as { text?: string; stop?: boolean }
+  const body = (await req.json().catch(() => ({}))) as { text?: string; stop?: boolean; jids?: unknown[] }
   const cur = await stGet<{ id: string; text: string; numbers: string[] }>(env, 'bot:broadcast')
   if (body.stop) {
     if (cur) await stPut(env, 'bot:broadcast', { ...cur, stop: true })
@@ -1415,9 +1415,11 @@ async function botBroadcast(req: Request, env: Env) {
   const extra = (await stGet<string[]>(env, 'bot:contacts_extra')) ?? []
   // só números de telefone (identificadores @lid longos ficam de fora)
   const numbers = [...new Set([...list, ...extra].map((n) => String(n).replace(/\D/g, '')))].filter((n) => n.length >= 10 && n.length <= 13)
-  const job = { id: `aviso-${Date.now().toString(36)}`, text, numbers }
+  // lista exata (ex.: quem mandou mensagem que falhou): só esses, em vez de todos os contatos
+  const jids = Array.isArray(body.jids) ? [...new Set(body.jids.map(String).filter((j) => /^\d{6,20}@(lid|s\.whatsapp\.net)$/.test(j)))].slice(0, 500) : []
+  const job = { id: `aviso-${Date.now().toString(36)}`, text, numbers: jids.length ? jids : numbers }
   await stPut(env, 'bot:broadcast', job)
-  return json({ ok: true, id: job.id, total: numbers.length })
+  return json({ ok: true, id: job.id, total: job.numbers.length })
 }
 
 /** Contatos do robô (números de quem já usou): POST pede, PUT o robô entrega, GET lê. Só com o token. */

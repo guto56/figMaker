@@ -32,11 +32,13 @@ export async function runBroadcast(sock, job, log = console) {
   try {
     for (const raw of job.numbers) {
       if (stop) break
-      const n = String(raw).replace(/\D/g, '')
-      if (!n || state.sent.includes(n) || state.failed.includes(n) || isIgnored(`${n}@s.whatsapp.net`)) continue
+      // identificador do WhatsApp (ex.: 1234@lid, de quem mandou mensagem que falhou): manda direto
+      const direct = /^\d+@(lid|s\.whatsapp\.net)$/.test(String(raw)) ? String(raw) : ''
+      const n = direct || String(raw).replace(/\D/g, '')
+      if (!n || state.sent.includes(n) || state.failed.includes(n) || isIgnored(direct || `${n}@s.whatsapp.net`)) continue
       try {
         // o WhatsApp diz o identificador certo (alguns números do Brasil não têm o 9 no cadastro)
-        const [hit] = (await sock.onWhatsApp(n).catch(() => [])) || []
+        const [hit] = direct ? [{ exists: true, jid: direct }] : (await sock.onWhatsApp(n).catch(() => [])) || []
         if (!hit?.exists) {
           state.failed.push(n)
           save()
