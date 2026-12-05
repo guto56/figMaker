@@ -1,7 +1,7 @@
 // Conversa para criar figurinha direto no WhatsApp:
 // foto/vídeo/GIF → texto? (digitado direto) → som? (meu áudio ou som de meme digitado, com prévia) → figurinha.
 // No limite do dia: continuar no site (grátis) ou Pix para ficar sem limite.
-// As escolhas são feitas tocando em enquetes; responder com o número ou o texto da opção também vale.
+// As escolhas são feitas tocando em enquetes (responder com o número ou o texto da opção também vale, sem anunciar).
 import { downloadMediaMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
 import sharp from 'sharp'
 import { DAILY_LIMIT, consume, paidUntil, remaining, setPaid } from './limits.mjs'
@@ -157,7 +157,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     await sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined)
   }
 
-  async function ask(sock, s, question, options, hint = 'Toque em uma opção 👇 (ou responda com o número)') {
+  async function ask(sock, s, question, options, hint = '') {
     s.options = options
     s.question = question
     s.pollId = await sendPoll(sock, s.jid, hint ? `${question}\n${hint}` : question, options)
@@ -275,7 +275,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const opts = page.map((p, i) => `${i + 1}. ${p.item.title.replace(/\s+/g, ' ')}`.slice(0, 60))
     if (s.foundIdx < s.found.length) opts.push(OPT.moreSounds)
     opts.push(OPT.resend, OPT.typeSound, OPT.back)
-    await ask(sock, s, '👆 Ouça os sons acima\nQual você quer?', opts, '')
+    await ask(sock, s, '👆 Qual som?', opts, '')
   }
 
   async function previewAndConfirm(sock, s, ogg, title, kind) {
@@ -289,7 +289,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return generate(sock, s)
     }
     s.stage = 'sound-confirm'
-    const q = kind === 'mine' ? '👆 Ouça o som acima\nUsar esse?' : `👆 Ouça o som acima: "${title.slice(0, 50)}"\nUsar esse?`
+    const q = kind === 'mine' ? '👆 Usar esse som?' : `👆 "${title.slice(0, 40)}": usar esse som?`
     const opts = kind === 'mine' ? [OPT.ok, OPT.resend, OPT.otherAudio, OPT.back] : [OPT.ok, OPT.resend, OPT.nextSound, OPT.typeSound, OPT.back]
     await ask(sock, s, q, opts, '')
   }
@@ -314,7 +314,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const s = { user, jid, stage: 'pay-choice', resumeMedia }
     sessions.set(user, s)
     touch(s)
-    await ask(sock, s, `🚫 Suas ${DAILY_LIMIT} figurinhas grátis de hoje acabaram.\n\nQuer continuar agora? 👇`, [OPT.paySite, OPT.payDay, OPT.payWeek, OPT.payMonth])
+    await ask(sock, s, `🚫 Acabaram suas ${DAILY_LIMIT} grátis de hoje`, [OPT.paySite, OPT.payDay, OPT.payWeek, OPT.payMonth])
   }
 
   /** Oferece os planos mesmo sem ter chegado no limite ("pix", "ilimitado"). */
@@ -330,7 +330,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const s = { user, jid, stage: 'pay-choice' }
     sessions.set(user, s)
     touch(s)
-    await ask(sock, s, '⚡ *Figurinhas sem limite no WhatsApp*\nEscolha 👇', [OPT.payDay, OPT.payWeek, OPT.payMonth, OPT.paySite])
+    await ask(sock, s, '⚡ Figurinhas sem limite', [OPT.payDay, OPT.payWeek, OPT.payMonth, OPT.paySite])
   }
 
   /** Gera o Pix (QR + código copia e cola) e fica conferindo até pagar. */
@@ -517,7 +517,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const useAsIs = sound ? OPT.useAsIs : '⚡ Gerar agora (do jeito que está)'
     const edit = s.hasBg ? '✏️ Editar (fundo, texto e som)' : OPT.edit
     s.quickUse = useAsIs
-    await ask(sock, s, `${s.media?.type === 'image' ? '📷' : '🎬'} ${what}!\nComo você quer a figurinha?`, [useAsIs, edit])
+    await ask(sock, s, `${s.media?.type === 'image' ? '📷' : '🎬'} ${what}! Como quer?`, [useAsIs, edit])
   }
   const editFirst = (sock, s) => (s.hasBg ? askBg(sock, s) : askText(sock, s))
 
@@ -525,7 +525,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.media = s.origMedia
     s.stage = 'bg-choice'
     // já disse o que quer ("tira o fundo"): segue sem mostrar a enquete
-    const q = stepTitle(s, 'bg', 'Fundo') + '\n\nQuer tirar o fundo da foto?'
+    const q = stepTitle(s, 'bg', 'Tirar o fundo?')
     if (s.pending?.bg) {
       s.options = [OPT.cutBg, OPT.keepBg]
       s.question = q
@@ -545,7 +545,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     s.textPosition = 'bottom'
     const opts = [OPT.textYes, OPT.noText]
     if (canGoBack(s)) opts.push(OPT.back)
-    await ask(sock, s, prefix + stepTitle(s, 'text', 'Texto') + '\n\nQuer colocar texto?', opts)
+    await ask(sock, s, prefix + stepTitle(s, 'text', 'Colocar texto?'), opts)
   }
   // dá para voltar da etapa do texto: para o fundo (foto), para a escolha do meme ou para os resultados da busca
   const canGoBack = (s) => !!(s.hasBg || s.aiOptions || s.findItems || s.quick)
@@ -564,7 +564,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const opts = []
     if (s.suggest) opts.push(`💡 ${[s.suggest.top, s.suggest.bottom].filter(Boolean).join(' / ')}`.slice(0, 95))
     opts.push(OPT.textBottom, OPT.textTop, OPT.textBoth, OPT.back)
-    await ask(sock, s, s.suggest ? 'Qual texto? (💡 = sugestão)\nOu escolha onde vai o seu 👇' : 'Onde vai o texto?', opts)
+    await ask(sock, s, s.suggest ? 'Qual texto? (💡 sugestão)' : 'Onde vai o texto?', opts)
   }
 
   /** Som do próprio vídeo que a pessoa mandou (primeiros segundos, iguais aos da figurinha). */
@@ -690,7 +690,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const s = { user, jid, stage: 'start-menu', pending: {} }
     sessions.set(user, s)
     touch(s)
-    await ask(sock, s, title || 'Bora! Escolha como quer criar 👇', [OPT.useMine, OPT.findMedia, OPT.aiMeme], '(toque em uma opção ou responda com o número)')
+    await ask(sock, s, title || 'Como quer criar?', [OPT.useMine, OPT.findMedia, OPT.aiMeme])
   }
 
   function addPending(s, a) {
@@ -1464,7 +1464,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (vote) {
       if (s && !['generating', 'cutting'].includes(s.stage)) {
         if (vote.unreadable) {
-          await say(sock, jid, '😕 Não entendi. Responda com o *número* da opção (1, 2, 3).')
+          await say(sock, jid, '😕 Não entendi. Toque em uma opção da enquete.')
           return true
         }
         if (!vote.deselect && vote.pollId !== s.pollId) {
@@ -1528,7 +1528,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         s.pending = { m, media }
         s.stage = 'media-switch'
         const opts = media.type === 'video' ? [OPT.useNew, OPT.useNewSound, OPT.keepOld] : [OPT.useNew, OPT.keepOld]
-        await ask(sock, s, 'Você mandou outra mídia. O que eu faço?', opts, '')
+        await ask(sock, s, 'Mídia nova: o que faço?', opts, '')
         return true
       }
       if (s) end(s)
