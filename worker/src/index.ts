@@ -801,7 +801,9 @@ async function aiGate(req: Request, env: Env, kind: 'meme' | 'image' | 'search')
 
 // IA: DeepSeek V4.1 Flash (melhor no teste de 30 pedidos), Claude Haiku 5.5 de reserva automática
 const AI_MODELS = (env: Env, model?: string) => (model ? [model] : [env.AI_MODEL || 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-haiku-5.5'])
-const AI_ROUTING = { provider: { data_collection: 'deny' } }
+// tarefas simples: pouco raciocínio (mais rápido) e folga de tokens (o raciocínio conta no limite)
+const AI_ROUTING = { provider: { data_collection: 'deny' }, reasoning: { effort: 'low' } }
+const AI_TOKENS = (n: number) => Math.max(1500, n * 4)
 
 async function openrouter(env: Env, system: string, user: string | unknown[], maxTokens = 400, model?: string) {
   if (!env.OPENROUTER_KEY) throw new Error('IA desligada')
@@ -811,7 +813,7 @@ async function openrouter(env: Env, system: string, user: string | unknown[], ma
     body: JSON.stringify({
       models: AI_MODELS(env, model),
       ...AI_ROUTING,
-      max_tokens: maxTokens,
+      max_tokens: AI_TOKENS(maxTokens),
       temperature: Array.isArray(user) ? 0.2 : 0.8,
       response_format: { type: 'json_object' },
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
@@ -1211,7 +1213,7 @@ async function botAi(req: Request, env: Env) {
     body: JSON.stringify({
       models: AI_MODELS(env),
       ...AI_ROUTING,
-      max_tokens: 220,
+      max_tokens: AI_TOKENS(220),
       temperature: 0.3,
       messages: [
         { role: 'system', content: AI_SYSTEM },
