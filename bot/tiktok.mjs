@@ -22,12 +22,17 @@ function run(args, timeout = 60_000) {
   })
 }
 
-/** Garante o yt-dlp: baixa se não tiver, atualiza se tiver. */
+const hasPython = () => new Promise((resolve) => execFile('python3', ['--version'], { timeout: 10_000 }, (e) => resolve(!e)))
+
+/**
+ * Garante o yt-dlp: baixa se não tiver, atualiza se tiver. Com Python no servidor usa a versão
+ * em Python (abre em ~1 s); a versão "arquivo único" se descompacta a cada uso e demora bem mais.
+ */
 export async function setupTiktok() {
   try {
-    if (!bin()) {
-      const name = arch() === 'arm64' ? 'yt-dlp_linux_aarch64' : arch() === 'x64' ? 'yt-dlp_linux' : null
-      if (!name || process.platform !== 'linux') return
+    if (!existsSync(LOCAL) && process.platform === 'linux' && (await hasPython() || !bin())) {
+      const name = (await hasPython()) ? 'yt-dlp' : arch() === 'arm64' ? 'yt-dlp_linux_aarch64' : arch() === 'x64' ? 'yt-dlp_linux' : null
+      if (!name) return
       const r = await fetch(`https://github.com/yt-dlp/yt-dlp/releases/latest/download/${name}`, { signal: AbortSignal.timeout(300_000) })
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       mkdirSync(join(LOCAL, '..'), { recursive: true })
@@ -48,10 +53,13 @@ const isTiktok = (u) => /^https:\/\/(www\.)?tiktok\.com\/@[^/]+\/video\/\d+$/.te
 
 /** Dados de cada vídeo (em paralelo): miniatura, título, duração. Os que falharem ficam de fora. */
 export async function tiktokInfo(links) {
-  const out = await Promise.all(links.filter(isTiktok).map((u) => run(['-j', '--skip-download', u], 25_000).then((j) => {
+  const out = await Promise.all(links.filter(isTiktok).map((u) => run(['-j', '--skip-download', u], 40_000).then((j) => {
     const d = JSON.parse(j)
     return { page: u, thumb: d.thumbnail || '', title: String(d.title || d.description || '').replace(/#\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 80), duration: Number(d.duration || 0), track: d.track || '' }
-  }).catch(() => null)))
+  }).catch((e) => {
+    console.error('tiktok info:', u, e?.message)
+    return null
+  })))
   return out.filter(Boolean)
 }
 

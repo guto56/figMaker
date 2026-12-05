@@ -895,12 +895,16 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       return say(sock, s.jid, `😕 Não achei nada para "${s.findQuery}". Tente outras palavras.${BACK_HINT}`)
     }
     items = await checkResults(s.findQuery, items)
+    // pediu vídeo: os que têm som vêm primeiro (mantendo a ordem da IA entre eles)
+    if (s.findType === 'video' && !s.findGif) items = [...items.filter((it) => it.sound), ...items.filter((it) => !it.sound)]
     if (!items.length) {
       s.stage = 'find-input'
       return say(sock, s.jid, `😕 Não achei nada que abrisse para "${s.findQuery}". Tente outras palavras.${BACK_HINT}`)
     }
     s.findItems = items.slice(0, 12)
     s.findPage = 0
+    // pediu vídeo mas só achou GIF: avisa que vem sem som (o som dá para pôr depois)
+    if (s.findType === 'video' && !s.findGif && !s.findItems.some((it) => it.sound)) await say(sock, s.jid, `🔇 Não achei vídeo *com som* de "${s.findQuery}". Achei GIFs (sem som); depois você pode colocar um som de meme.`)
     return askFindPick(sock, s, true)
   }
   /**
@@ -940,7 +944,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       if (img) await sock.sendMessage(s.jid, { image: img, caption: `👆 Opções de 1 a ${page.length}` }).catch(() => {})
     }
     s.stage = 'find-pick'
-    const labels = page.map((it, i) => `${i + 1}. ${(it.title || (s.findType === 'video' ? 'Vídeo' : 'Imagem')).replace(/\s+/g, ' ')}`.slice(0, 60))
+    const labels = page.map((it, i) => `${i + 1}. ${s.findType === 'video' && !it.sound ? '🔇 ' : ''}${(it.title || (s.findType === 'video' ? 'Vídeo' : 'Imagem')).replace(/\s+/g, ' ')}`.slice(0, 60))
     const opts = [...labels]
     if (s.findItems.length > 4) opts.push(OPT.moreResults)
     opts.push(OPT.newSearch, OPT.back)
