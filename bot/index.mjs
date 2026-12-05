@@ -56,6 +56,23 @@ function allowed(jid) {
   return true
 }
 
+// contas do WhatsApp Business: muita gente usa o app Business no dia a dia, então o robô responde;
+// o teto por hora evita conversa sem fim com robôs de atendimento (bancos, lojas, operadoras)
+const perBiz = new Map()
+function bizAllowed(jid, name) {
+  const now = Date.now()
+  const list = (perBiz.get(jid) || []).filter((t) => now - t < 3600_000)
+  if (list.length >= 40) {
+    if (list.length === 40) console.log(`conta comercial ${jid} (${name}) passou de 40 mensagens na hora: pausando`)
+    list.push(now)
+    perBiz.set(jid, list)
+    return false
+  }
+  list.push(now)
+  perBiz.set(jid, list)
+  return true
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // sinal de vida para o site (alerta ao dono se o robô cair)
@@ -159,6 +176,33 @@ setInterval(selfTest, 24 * 3600_000).unref?.()
 cleanFigs()
 setInterval(cleanFigs, 24 * 3600 * 1000).unref?.()
 const handled = new Set()
+// mensagem que chegou ilegível e não foi reenviada legível em 1 min: pede para a pessoa mandar de novo
+// (mandar uma mensagem para ela refaz a criptografia entre os dois, e a próxima chega legível)
+const unreadable = new Map() // id → { jid, timer }
+const nudged = new Map() // pessoa → quando pediu
+function watchUnreadable(m) {
+  const jid = m.key.remoteJid
+  if (!jid || !/@(lid|s\.whatsapp\.net)$/.test(jid) || unreadable.has(m.key.id) || handled.has(m.key.id)) return
+  const ts = Number(m.messageTimestamp || 0) * 1000
+  if (ts && Date.now() - ts > 3 * 60_000) return
+  const timer = setTimeout(async () => {
+    unreadable.delete(m.key.id)
+    if (handled.has(m.key.id) || Date.now() - (nudged.get(jid) || 0) < 30 * 60_000 || !currentSock) return
+    nudged.set(jid, Date.now())
+    console.log(`mensagem de ${jid} não ficou legível: pedindo para mandar de novo`)
+    await currentSock.sendMessage(jid, { text: '😕 Sua mensagem chegou ilegível aqui (falha do WhatsApp). Pode mandar de novo, por favor?' }).catch((e) => console.error('pedir reenvio:', e?.message))
+  }, 60_000)
+  unreadable.set(m.key.id, { jid, timer })
+}
+/** Chegou mensagem legível: cancela o pedido de reenvio dela (e de outras da mesma pessoa). */
+function readable(m) {
+  for (const [id, u] of unreadable) {
+    if (id !== m.key.id && u.jid !== m.key.remoteJid) continue
+    clearTimeout(u.timer)
+    unreadable.delete(id)
+    if (id === m.key.id) console.log(`mensagem de ${u.jid} chegou legível no reenvio`)
+  }
+}
 let failures = 0
 let lastFail = 0
 
@@ -350,9 +394,7 @@ const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi, agent:
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
   if (!jid || m.key.fromMe || jid.endsWith('@g.us') || jid === 'status@broadcast' || jid.endsWith('@newsletter')) return
-  // contas comerciais verificadas (selo azul: operadoras, bancos, lojas) são robôs de atendimento:
-  // responder geraria conversa sem fim entre robôs
-  if (m.verifiedBizName) return
+  if (m.verifiedBizName && !bizAllowed(jid, m.verifiedBizName)) return
   const alt = m.key.remoteJidAlt || m.key.participantAlt || ''
   if (isIgnored(jid) || (alt && isIgnored(alt))) return
   const text = m.message?.conversation || m.message?.extendedTextMessage?.text || ''
@@ -485,9 +527,14 @@ async function start() {
       // primeira mensagem de um contato novo costuma chegar antes ilegível ("aguardando mensagem"):
       // não marca como tratada; o WhatsApp reenvia em seguida, com o mesmo id, já legível
       if (!m.message || m.messageStubType) {
-        if (m.messageStubType && !m.key.fromMe) console.log(`mensagem ainda ilegível de ${m.key.remoteJid} (aguardando reenvio)`)
+        if (m.messageStubType && !m.key.fromMe) {
+          const why = (m.messageStubParameters || []).join(' | ').slice(0, 120)
+          console.log(`mensagem ainda ilegível de ${m.key.remoteJid}${m.verifiedBizName ? ' (conta comercial)' : ''}${why ? ` [${why}]` : ''} (aguardando reenvio)`)
+          if (type === 'notify') watchUnreadable(m)
+        }
         continue
       }
+      if (!m.key.fromMe) readable(m)
       const ts = Number(m.messageTimestamp || 0) * 1000
       const age = ts ? Date.now() - ts : 0
       // mensagens que chegaram com o robô desligado vêm como 'append': responde códigos se forem recentes
