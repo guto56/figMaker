@@ -499,9 +499,6 @@ export default function Maker() {
                   </div>
                   {showMemes && <div className="mt-4"><MemeSearch onPick={onPicked} /></div>}
                 </div>
-                <div className="rounded-xl2 border border-dashed border-line p-5 text-muted">
-                  <span className="text-ink">Figurinha por IA</span> chega na próxima versão: descreva a figurinha e o Zapfig desenha.
-                </div>
               </div>
             )}
 

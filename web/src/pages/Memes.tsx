@@ -2,15 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Ad } from '../components/Ad'
 import { ADS } from '../lib/ads'
-import { aiImage, aiMeme, searchImages, searchMedia, type AiMeme, type MediaItem, type WebImage } from '../lib/api'
+import { aiMeme, searchImages, searchMedia, type AiMeme, type MediaItem, type WebImage } from '../lib/api'
 import { drawText } from '../lib/compose'
 
-type Tab = 'ia' | 'web' | 'famosos' | 'imagem'
+type Tab = 'ia' | 'web' | 'famosos'
 const TABS: Array<[Tab, string, string]> = [
   ['ia', '✨ Criar com IA', 'Conte a situação e a IA escolhe o meme e escreve o texto.'],
   ['web', '🌐 Buscar na internet', 'Busque qualquer imagem, como no Google, e coloque o seu texto.'],
   ['famosos', '🔎 Memes famosos', 'Escolha um meme conhecido e escreva (ou peça) o texto.'],
-  ['imagem', '🎨 Gerar imagem', 'Descreva uma cena e a IA desenha a imagem do seu meme.'],
 ]
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const S = 512
@@ -270,46 +269,13 @@ function FamousTab() {
   )
 }
 
-function ImageTab() {
-  const [prompt, setPrompt] = useState('')
-  const [src, setSrc] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState('')
-  const go = async () => {
-    if (!prompt.trim()) return
-    setBusy(true)
-    setErr('')
-    try {
-      const b = await aiImage(prompt)
-      setSrc((old) => {
-        if (old) URL.revokeObjectURL(old)
-        return URL.createObjectURL(b)
-      })
-    } catch (e) {
-      setErr((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <div className="grid gap-6">
-      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); go() }}>
-        <input className="field min-w-0 flex-1" maxLength={200} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Ex.: um gato de óculos escuros tomando café" aria-label="Descrição da imagem" />
-        <button className="btn-main" disabled={busy || !prompt.trim()}>{busy ? 'Desenhando… (uns segundos)' : '🎨 Gerar imagem'}</button>
-      </form>
-      {err && <p className="text-accent" role="alert">{err}</p>}
-      {src && <MemeEditor src={src} name={prompt.slice(0, 40)} />}
-    </div>
-  )
-}
-
 export default function Memes() {
   const [tab, setTab] = useState<Tab>('ia')
   return (
     <section className="wrap py-12 sm:py-16">
       <p className="mono text-accent">Memes</p>
       <h1 className="mt-2 text-[clamp(2.25rem,5vw,4rem)] leading-[1]">Meme em figurinha, com IA</h1>
-      <p className="mt-4 max-w-xl text-muted">Escolha um meme famoso, peça para a IA criar um a partir da sua ideia ou gere uma imagem nova. Depois é só colocar som e receber no WhatsApp.</p>
+      <p className="mt-4 max-w-xl text-muted">Escolha um meme famoso, busque uma imagem na internet ou peça para a IA criar um a partir da sua ideia. Depois é só colocar som e receber no WhatsApp.</p>
       <div className="mt-8 flex gap-2 overflow-x-auto" role="tablist" aria-label="Como fazer o meme">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`shrink-0 rounded-full px-4 py-2.5 ring-1 ${tab === id ? 'bg-ink text-paper ring-ink' : 'ring-line hover:ring-ink'}`}>
@@ -322,7 +288,6 @@ export default function Memes() {
         {tab === 'ia' && <AiTab />}
         {tab === 'web' && <WebTab />}
         {tab === 'famosos' && <FamousTab />}
-        {tab === 'imagem' && <ImageTab />}
       </div>
       <Ad slot={ADS.bannerSlot} className="mt-12" minHeight={90} />
     </section>

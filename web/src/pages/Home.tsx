@@ -134,7 +134,7 @@ export default function Home() {
           <div>
             <p className="mono text-accent">Novo</p>
             <h2 id="memes" className="mt-2 text-[clamp(2rem,4vw,3.25rem)] leading-[1.02]">Memes com IA</h2>
-            <p className="mt-3 max-w-md text-muted">Conte a situação e a IA escolhe o meme e escreve o texto. Ou pegue um meme famoso, ou peça uma imagem nova. Vira figurinha com som em segundos.</p>
+            <p className="mt-3 max-w-md text-muted">Conte a situação e a IA escolhe o meme e escreve o texto. Ou pegue um meme famoso ou busque uma imagem. Vira figurinha com som em segundos.</p>
             <Link to="/memes" className="btn-main mt-6">Fazer um meme</Link>
           </div>
           <div className="grid grid-cols-3 gap-3">
