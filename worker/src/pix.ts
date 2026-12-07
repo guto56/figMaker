@@ -6,8 +6,11 @@ export const PLANS = {
   day: { amount: 0.99, days: 1, label: '1 dia sem limite' },
   week: { amount: 2.49, days: 7, label: '7 dias sem limite' },
   month: { amount: 4.9, days: 30, label: '30 dias sem limite' },
+  // grupo: o robô fica liberado para todos do grupo (pago por qualquer membro, o tempo soma)
+  group: { amount: 9.9, days: 30, label: '30 dias no grupo, todos sem limite' },
   // só para o dono testar (o robô nunca oferece): 1 centavo, 1 hora
   test: { amount: 0.01, days: 1 / 24, label: 'teste (1 hora sem limite)' },
+  grouptest: { amount: 0.01, days: 1 / 24, label: 'teste do grupo (1 hora)' },
 } as const
 export type Plan = keyof typeof PLANS
 
@@ -21,7 +24,12 @@ export type PixRecord = {
   created: number
   expiresAt: number
   until?: number
+  group?: string
 }
+
+export const isGroupPlan = (plan: Plan) => plan === 'group' || plan === 'grouptest'
+/** Identificador do grupo (parte antes de @g.us): só dígitos e hífen. */
+export const groupOf = (g: string) => (/^[\d-]{10,40}$/.test(String(g || '').split('@')[0]) ? String(g).split('@')[0] : '')
 
 type Store = {
   get<T>(k: string): Promise<T | null>
@@ -41,12 +49,15 @@ function mpDate(ms: number) {
 const randHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 /** Cria (ou reaproveita, se ainda vale) a cobrança Pix da pessoa. */
-export async function createPix(token: string, store: Store, user: string, plan: Plan, notifyUrl: string) {
+export async function createPix(token: string, store: Store, user: string, plan: Plan, notifyUrl: string, groupId = '') {
   const who = digitsOf(user)
   if (!who || who.length < 8) throw new Error('pessoa inválida')
+  const group = isGroupPlan(plan) ? groupOf(groupId) : ''
+  if (isGroupPlan(plan) && !group) throw new Error('grupo inválido')
   const p = PLANS[plan]
-  // mesma pessoa, mesmo plano, cobrança ainda aberta: devolve a mesma (não cria várias)
-  const openId = await store.get<string>(`pix:open:${who}:${plan}`)
+  // mesma pessoa (ou mesmo grupo), mesmo plano, cobrança ainda aberta: devolve a mesma (não cria várias)
+  const openKey = `pix:open:${group ? 'g' + group : who}:${plan}`
+  const openId = await store.get<string>(openKey)
   if (openId) {
     const rec = await store.get<PixRecord & { qr: string; qrBase64: string }>(`pix:${openId}`)
     if (rec && rec.status === 'pending' && rec.expiresAt - Date.now() > 5 * 60_000) return rec
@@ -73,9 +84,9 @@ export async function createPix(token: string, store: Store, user: string, plan:
   }
   const td = d.point_of_interaction?.transaction_data
   if (!r.ok || !d.id || !td?.qr_code) throw new Error(`Mercado Pago recusou (${r.status}${d.message ? ': ' + d.message : ''})`)
-  const rec = { id: String(d.id), user: who, plan, amount: p.amount, ref, status: 'pending' as const, created: Date.now(), expiresAt, qr: td.qr_code, qrBase64: td.qr_code_base64 || '' }
+  const rec = { id: String(d.id), user: who, plan, amount: p.amount, ref, status: 'pending' as const, created: Date.now(), expiresAt, qr: td.qr_code, qrBase64: td.qr_code_base64 || '', ...(group ? { group } : {}) }
   await store.put(`pix:${rec.id}`, rec, 3 * 24 * 3600)
-  await store.put(`pix:open:${who}:${plan}`, rec.id, PAY_MINUTES * 60)
+  await store.put(openKey, rec.id, PAY_MINUTES * 60)
   return rec
 }
 
@@ -98,16 +109,19 @@ export async function checkPix(token: string, store: Store, id: string) {
     d.external_reference === rec.ref &&
     Math.abs(Number(d.transaction_amount) - rec.amount) < 0.001
   if (genuine) {
-    const paid = (await store.get<Record<string, number>>('bot:paid')) ?? {}
-    const base = Math.max(Date.now(), paid[rec.user] || 0)
+    // plano de grupo libera o grupo; os outros, a pessoa
+    const listKey = rec.group ? 'bot:groups' : 'bot:paid'
+    const who = rec.group || rec.user
+    const paid = (await store.get<Record<string, number>>(listKey)) ?? {}
+    const base = Math.max(Date.now(), paid[who] || 0)
     const until = base + PLANS[rec.plan].days * 24 * 3600_000
-    paid[rec.user] = until
-    // tira os vencidos
-    for (const [k, v] of Object.entries(paid)) if (v < Date.now()) delete paid[k]
-    await store.put('bot:paid', paid)
+    paid[who] = until
+    // tira os vencidos há mais de 30 dias (o robô ainda avisa o grupo que venceu)
+    for (const [k, v] of Object.entries(paid)) if (v < Date.now() - (rec.group ? 30 * 24 * 3600_000 : 0)) delete paid[k]
+    await store.put(listKey, paid)
     const done = { ...rec, status: 'approved' as const, until }
     await store.put(`pix:${id}`, done, 3 * 24 * 3600)
-    await store.put(`pix:paidlog:${id}`, { user: rec.user, plan: rec.plan, amount: rec.amount, at: Date.now() }, 400 * 24 * 3600)
+    await store.put(`pix:paidlog:${id}`, { user: rec.user, plan: rec.plan, amount: rec.amount, at: Date.now(), ...(rec.group ? { group: rec.group } : {}) }, 400 * 24 * 3600)
     return done
   }
   if (d.status === 'rejected' || d.status === 'cancelled' || (d.status === 'pending' && Date.now() > rec.expiresAt + 5 * 60_000)) {
@@ -116,6 +130,22 @@ export async function checkPix(token: string, store: Store, id: string) {
     return done
   }
   return rec
+}
+
+/** Grupos pagos e até quando (inclui os vencidos há pouco, para o robô avisar). */
+export async function groupList(store: Store) {
+  return (await store.get<Record<string, number>>('bot:groups')) ?? {}
+}
+
+/** Liberação manual pelo dono (dias somados ao que já tem; 0 ou negativo encerra). */
+export async function grantGroup(store: Store, group: string, days: number) {
+  const g = groupOf(group)
+  if (!g) return null
+  const list = await groupList(store)
+  const until = days > 0 ? Math.max(Date.now(), list[g] || 0) + days * 24 * 3600_000 : Date.now() - 1000
+  list[g] = until
+  await store.put('bot:groups', list)
+  return until
 }
 
 /** Quem pagou e até quando (só os que ainda valem). */

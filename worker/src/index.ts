@@ -1,4 +1,4 @@
-import { PLANS, checkPix, createPix, paidList, type Plan } from './pix'
+import { PLANS, checkPix, createPix, grantGroup, groupList, paidList, type Plan } from './pix'
 import { DurableObject } from 'cloudflare:workers'
 import { z } from 'zod'
 
@@ -852,6 +852,8 @@ Como funciona no robô:
 - Em qualquer etapa dá para tocar em "⬅️ Voltar" ou digitar "voltar"; "cancelar" para parar.
 - Som: até 10 segundos. Arquivo até 25 MB. Vídeo usa os primeiros 10 segundos.
 - Limite: 3 figurinhas por dia pelo robô. No site https://zapfig.site é ilimitado e grátis, sem cadastro; e dá para receber no WhatsApp.
+- Sem limite pelo robô: mande "pix" (1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90).
+- Robô no grupo: R$ 9,90 por 30 dias, todos do grupo sem limite; quem quer manda "grupo" aqui no privado para ver como adicionar. No grupo: mídia com a legenda "fig" vira figurinha; "pagar" no grupo gera o Pix.
 - Para guardar: tocar e segurar na figurinha → Favoritar. Para ouvir o som: tocar nela.
 - Memes com IA no robô: escrever "meme" e a situação (ex.: "meme quando o pix cai") → a IA sugere 3 memes famosos com texto; escrever o que procura (ex.: "gato dançando", "faustão errou") → o robô busca vídeos com som e imagens e mostra opções. O robô não desenha imagens. Depois segue para o som. Conta nas 3 do dia.
 - No site, a página https://zapfig.site/memes tem: criar meme com IA, memes famosos e gerar imagem. Não existe mais galeria.
@@ -1200,6 +1202,7 @@ AJUDA / PROBLEMAS (use "answer" e ajude de verdade, sem mostrar menu):
 - "não tem som", "o som não toca": toque na figurinha para tocar; o som só funciona no WhatsApp atualizado (de quem manda e de quem recebe). Se acabou de chegar e não toca, favorite e tente de novo.
 - "figurinha veio parada/sem mexer": só vídeo e GIF viram figurinha animada.
 - "acabou o limite": são 3 por dia no robô; no site https://zapfig.site é à vontade.
+- Perguntas sobre colocar o robô em grupo: explique o plano de grupo (R$ 9,90 por 30 dias, todos sem limite) e diga para mandar "grupo" aqui para ver o passo a passo.
 - Reclamação genérica ("não é isso", "não funciona", "deu erro"): pergunte em 1 frase o que aconteceu, sem mostrar o menu.
 
 PARA QUEM TEM DIFICULDADE (muito importante, fale simples como para alguém que não entende de tecnologia):
@@ -1473,7 +1476,8 @@ async function heartbeat(req: Request, env: Env) {
   if (contacts) await stDel(env, 'bot:contactsreq')
   const broadcast = await stGet<{ id: string; text: string; numbers: string[]; stop?: boolean }>(env, 'bot:broadcast')
   const paid = await paidList(pixStore(env))
-  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid })
+  const groups = await groupList(pixStore(env))
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups })
 }
 
 /* ---------------- Pix (Mercado Pago) ---------------- */
@@ -1488,14 +1492,21 @@ async function botPix(req: Request, env: Env, url: URL) {
   if (req.method === 'GET' && id) {
     const rec = await checkPix(env.MP_ACCESS_TOKEN, pixStore(env), id)
     if (!rec) return err('Cobrança não encontrada.', 404)
-    return json({ id: rec.id, status: rec.status, until: rec.until ?? null, user: rec.user, plan: rec.plan }, 200, { 'cache-control': 'no-store' })
+    return json({ id: rec.id, status: rec.status, until: rec.until ?? null, user: rec.user, plan: rec.plan, group: rec.group ?? null }, 200, { 'cache-control': 'no-store' })
+  }
+  if (req.method === 'POST' && id === 'grant') {
+    // liberação de grupo feita pelo dono, pelo próprio robô (o robô confere se quem pediu é o dono)
+    const b = (await req.json().catch(() => ({}))) as { group?: string; days?: number }
+    const days = Math.max(-1, Math.min(366, Number(b.days) || 0))
+    const until = await grantGroup(pixStore(env), String(b.group ?? ''), days)
+    return until ? json({ until }) : err('Grupo inválido.')
   }
   if (req.method !== 'POST' || id) return err('Método não permitido.', 405)
-  const body = (await req.json().catch(() => ({}))) as { user?: string; plan?: string }
+  const body = (await req.json().catch(() => ({}))) as { user?: string; plan?: string; group?: string }
   const plan = String(body.plan) as Plan
   if (!(plan in PLANS)) return err('Plano inválido.')
   try {
-    const rec = await createPix(env.MP_ACCESS_TOKEN, pixStore(env), String(body.user ?? ''), plan, `${url.origin}/api/pix/webhook`)
+    const rec = await createPix(env.MP_ACCESS_TOKEN, pixStore(env), String(body.user ?? ''), plan, `${url.origin}/api/pix/webhook`, String(body.group ?? ''))
     return json({ id: rec.id, qr: (rec as { qr?: string }).qr, qrBase64: (rec as { qrBase64?: string }).qrBase64, amount: rec.amount, plan, label: PLANS[plan].label, expiresAt: rec.expiresAt }, 201, { 'cache-control': 'no-store' })
   } catch (e) {
     console.error('pix', (e as Error).message)

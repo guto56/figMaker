@@ -19,6 +19,7 @@ import { rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
+import { createGroups, groupPitch } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
 import { isIgnored, setExtraUnlimited, setIgnored, setPaid } from './limits.mjs'
@@ -148,6 +149,7 @@ async function heartbeat() {
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (Array.isArray(d.ignored)) setIgnored(d.ignored)
     if (d.paid && typeof d.paid === 'object') setPaid(d.paid)
+    if (d.groups && typeof d.groups === 'object') groups.setGroups(d.groups)
     if (d.logs) sendLogs(d.logs)
     if (d.contacts) sendContacts()
     if (d.broadcast?.stop) stopBroadcast()
@@ -384,8 +386,8 @@ async function agentReply(context, text) {
 }
 // Pix (Mercado Pago, pelo site): cria a cobrança e confere se pagou
 const pix = {
-  async create(user, plan) {
-    const r = await api('/api/bot/pix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user, plan }) })
+  async create(user, plan, group) {
+    const r = await api('/api/bot/pix', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user, plan, group }) })
     const d = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(d.error || 'Pix indisponível')
     return d
@@ -397,14 +399,36 @@ const pix = {
   },
 }
 const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi, agent: agentReply, pix })
+// plano para grupos: liberação pelo ID do grupo; o dono pode liberar na mão pelo próprio grupo
+async function grantGroup(gid, days) {
+  const r = await api('/api/bot/pix/grant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group: gid, days }) })
+  const d = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(d.error || 'não liberou')
+  return d.until
+}
+const groupMeta = new Map() // grupo → { at, meta }
+let sockRef = null
+const groups = createGroups({ sendSticker, pix, grant: grantGroup, log: console })
+const botIds = (sock) => [sock?.user?.id, sock?.user?.lid].filter(Boolean).map((j) => String(j).split('@')[0].split(':')[0])
+const GROUP_ASK = /^(?:grupo|grupos|plano (?:de |para |pra )?grupos?|(?:robo|bot|zapfig) (?:no|pro|para o|pra o|em) grupo|colocar no grupo|como coloco no grupo|quero no (?:meu )?grupo)$/
+setInterval(() => groups.tick(currentSock).catch((e) => console.error('grupos:', e?.message)), 3600_000).unref?.()
 
 async function handle(sock, m, live = true) {
   const jid = m.key.remoteJid
-  if (!jid || m.key.fromMe || jid.endsWith('@g.us') || jid === 'status@broadcast' || jid.endsWith('@newsletter')) return
+  if (jid?.endsWith('@g.us') && !m.key.fromMe) {
+    if (live) await groups.handle(sock, m, botIds(sock)).catch((e) => console.error('grupo:', e?.message))
+    return
+  }
+  if (!jid || m.key.fromMe || jid === 'status@broadcast' || jid.endsWith('@newsletter')) return
   if (m.verifiedBizName && !bizAllowed(jid, m.verifiedBizName)) return
   const alt = m.key.remoteJidAlt || m.key.participantAlt || ''
   if (isIgnored(jid) || (alt && isIgnored(alt))) return
   const text = m.message?.conversation || m.message?.extendedTextMessage?.text || ''
+  // "grupo": explica o plano para grupos
+  if (live && GROUP_ASK.test(text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[?!.]/g, '').trim())) {
+    await sock.sendMessage(jid, { text: groupPitch(botIds(sock)[0]) }, { quoted: m }).catch(() => {})
+    return
+  }
   // "#230": manda de novo a figurinha numerada (quando o som some ou ela fica indisponível no celular)
   const again = text.trim().match(/^#\s*(\d{3,7})$/)
   if (again && live) {
@@ -476,7 +500,16 @@ async function start() {
     syncFullHistory: false,
     // reenvio quando o celular de quem recebe pede a mensagem de novo
     getMessage: async (key) => sent.get(key.id),
+    // dados dos grupos guardados por 5 min: sem isso cada envio no grupo consulta o WhatsApp de novo
+    cachedGroupMetadata: async (jid) => {
+      const hit = groupMeta.get(jid)
+      if (hit && Date.now() - hit.at < 5 * 60_000) return hit.meta
+      const meta = await sockRef?.groupMetadata(jid).catch(() => null)
+      if (meta) groupMeta.set(jid, { at: Date.now(), meta })
+      return meta || undefined
+    },
   })
+  sockRef = sock
   // guarda tudo o que o robô manda (textos, enquetes, prévias de áudio); áudio tenta de novo se falhar
   const rawSend = sock.sendMessage.bind(sock)
   sock.sendMessage = async (jid, content, opts) => {
@@ -485,6 +518,12 @@ async function start() {
     return r
   }
   sock.ev.on('creds.update', saveCreds)
+  // robô adicionado a um grupo: se apresenta e explica o plano
+  sock.ev.on('group-participants.update', (ev) => {
+    groupMeta.delete(ev.id)
+    groups.onParticipants(sock, ev, botIds(sock)).catch((e) => console.error('grupo:', e?.message))
+  })
+  sock.ev.on('groups.update', (list) => list.forEach((g) => groupMeta.delete(g.id)))
 
   let pairingAsked = false
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {

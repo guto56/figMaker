@@ -48,6 +48,11 @@ export function paidUntil(jid) {
   for (const [k, v] of Object.entries(paid)) if (v > Date.now() && (d === k || (d.length >= 8 && k.endsWith(d.slice(-8)) && d.endsWith(k.slice(-8))))) best = Math.max(best, v)
   return best
 }
+/** Dono do robô: os números do UNLIMITED_NUMBERS do servidor (a lista do site não conta). */
+export function isOwner(jid) {
+  const d = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
+  return d.length >= 8 && UNLIMITED.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
+}
 export function isUnlimited(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
   if (paidUntil(jid)) return true

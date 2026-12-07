@@ -10,6 +10,7 @@ import { tiktokDownload } from './tiktok.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toSpeechMp3, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
 import { track } from './users.mjs'
+import { groupPitch } from './groups.mjs'
 
 const SITE = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
 const SESSION_MS = 10 * 60 * 1000
@@ -61,6 +62,7 @@ const OPT = {
   payDay: '⚡ 1 dia sem limite · R$ 0,99',
   payWeek: '📅 7 dias sem limite · R$ 2,49',
   payMonth: '🗓️ 30 dias sem limite · R$ 4,90',
+  payGroup: '👥 Para o grupo todo · R$ 9,90/mês',
 }
 const PAY_PLAN = { [OPT.payDay]: 'day', [OPT.payWeek]: 'week', [OPT.payMonth]: 'month' }
 const PAID_WORDS = /\b(paguei|pago|ja paguei|já paguei|fiz o pix|fiz pix|mandei o pix|transferi|comprovante|caiu|pagamento)\b/i
@@ -391,7 +393,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const s = { user, jid, stage: 'pay-choice' }
     sessions.set(user, s)
     touch(s)
-    await ask(sock, s, '⚡ Figurinhas sem limite', [OPT.payDay, OPT.payWeek, OPT.payMonth, OPT.paySite])
+    await ask(sock, s, '⚡ Figurinhas sem limite', [OPT.payDay, OPT.payWeek, OPT.payMonth, OPT.payGroup, OPT.paySite])
   }
 
   /** Gera o Pix (QR + código copia e cola) e fica conferindo até pagar. */
@@ -1631,6 +1633,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (!a) return
         end(s)
         if (a === OPT.paySite) return say(sock, jid, `🌐 No site é grátis e sem limite:\n${SITE}/criar\n\nLá você faz a figurinha e ela chega aqui no WhatsApp.`)
+        if (a === OPT.payGroup) return say(sock, jid, groupPitch(String(sock.user?.id || '').split(':')[0].split('@')[0]))
         const plan = PAY_PLAN[a]
         if (plan) return startPix(sock, s.user, jid, plan, s.resumeMedia)
         return
