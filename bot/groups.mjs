@@ -344,6 +344,31 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     await say(sock, gid, reply, m)
   }
 
+  /* ---------- anti-spam (só texto dirigido ao robô; mídia com fig segue o limite normal) ---------- */
+  const spam = new Map() // grupo|pessoa → { last, hits: [], muteUntil, usageAt }
+  /** true = ignorar. Rajada (2 mensagens em menos de 1 s), mais de 6 em 1 minuto (cala 5 min). */
+  function flooding(gid, who) {
+    const k = `${gidOf(gid)}|${digits(who)}`
+    const now = Date.now()
+    const e = spam.get(k) || { last: 0, hits: [], muteUntil: 0, usageAt: 0 }
+    spam.set(k, e)
+    if (spam.size > 5000) spam.delete(spam.keys().next().value)
+    const burst = now - e.last < 1000
+    e.last = now
+    e.hits = e.hits.filter((t) => now - t < 60_000)
+    e.hits.push(now)
+    if (e.hits.length > 6) e.muteUntil = now + 5 * 60_000
+    return burst || now < e.muteUntil
+  }
+  /** A explicação de uso vai uma vez por minuto para a mesma pessoa. */
+  function usageOnce(gid, who) {
+    const e = spam.get(`${gidOf(gid)}|${digits(who)}`)
+    if (!e) return true
+    if (Date.now() - e.usageAt < 60_000) return false
+    e.usageAt = Date.now()
+    return true
+  }
+
   /* ---------- mensagens do grupo ---------- */
   async function handle(sock, m, botIds) {
     const gid = m.key.remoteJid
@@ -361,6 +386,10 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
 
     // comandos depois do gatilho/menção ("fig pix", "@Zapfig plano"); sozinhos só os que ninguém diz à toa
     const called = rest !== null
+    // texto dirigido ao robô (sem mídia própria): anti-spam por pessoa
+    const toBot = called || /^(?:pagar|renovar|assinar)(?: zapfig)?$/.test(plain) || plain === 'plano zapfig' || (botIds.includes(digits(ctx.participant)) && !!ctx.quotedMessage)
+    const quotesMedia = !!(ctx.quotedMessage && mediaOf(unwrap(ctx.quotedMessage)))
+    if (toBot && !own && !quotesMedia && process.env.GROUP_ANTISPAM !== 'off' && flooding(gid, sender || gid)) return
     if ((called && PAY.test(cmd)) || /^(?:pagar|renovar|assinar)(?: zapfig)?$/.test(plain) || (owner && /^pagar teste$/.test(cmd))) return startPix(sock, gid, sender || gid, m, cmd === 'pagar teste')
     if ((called && STATUS.test(cmd)) || plain === 'plano zapfig') {
       if (isPaid(gid)) return say(sock, gid, `✅ Liberado até *${brDate(groupUntil(gid))}*. Para somar 30 dias: *pagar*`, m)
@@ -403,7 +432,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       media = mediaOf(q)
       if (media) src = { key: { remoteJid: gid, id: ctx.stanzaId, participant: ctx.participant, fromMe: false }, message: ctx.quotedMessage }
     }
-    if (!media) return say(sock, gid, USAGE, m)
+    if (!media) return process.env.GROUP_ANTISPAM === 'off' || usageOnce(gid, sender || gid) ? say(sock, gid, USAGE, m) : undefined
     // visualização única trancada: o WhatsApp não manda a foto para aparelhos conectados
     const vo = viewOnceInfo(src.message)
     if (vo) log.log?.(`grupo ${gid}: visualização única ${vo.locked ? 'sem chave' : 'aberta'} ${shapeOf(src.message).slice(0, 600)}`)
