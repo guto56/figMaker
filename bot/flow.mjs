@@ -73,6 +73,7 @@ const sessions = new Map()
 export function shortTitle(t, fallback) {
   let x = String(t || '').replace(/\s+/g, ' ').replace(/^(ficheiro|arquivo|file|imagem)\s*:\s*/i, '').replace(/#[\p{L}\p{N}_]+/gu, '')
   x = x.split(/\s+[|–—]\s+|\s+-\s+(?=wikip|youtube|tiktok|instagram|pinterest|facebook|globo|uol|g1)|\s+on TikTok\b|\s*:\s*(?=\S.{25,})/i)[0]
+  x = x.replace(/\s+-\s+[\p{L}.]+(?:\s[\p{L}.]+)?$/u, '') // " - IMDb", " - Rede Globo"
   x = x.replace(/\.(svg|png|jpe?g|gif|webp|mp4)\b/gi, '').replace(/^tiktok$/i, '').replace(/\s+/g, ' ').trim()
   if (x.length > 34) x = x.slice(0, 34).replace(/\s+\S*$/, '') + '…'
   return x || fallback
