@@ -11,6 +11,20 @@ export function setDailyLimit(n) {
 // números sem limite (ex.: o dono), separados por vírgula; compara pelo final do número,
 // com e sem o 9 depois do DDD, porque o WhatsApp registra alguns números sem ele
 const clean = (list) => list.map((n) => String(n).replace(/\D/g, '')).filter((n) => n.length >= 8)
+// número comparado inteiro (não só o final): forma única com 55 + DDD, sem o 9 extra dos celulares.
+// Número salvo sem DDD (ex.: 981015757) usa o DDD do robô (DEFAULT_DDD, padrão 65).
+const DDD = String(process.env.DEFAULT_DDD || '65').replace(/\D/g, '') || '65'
+export function canon(x) {
+  let d = String(x || '').split('@')[0].split(':')[0].replace(/\D/g, '')
+  if (d.length === 8 || d.length === 9) d = '55' + DDD + d
+  else if (d.length === 10 || d.length === 11) d = '55' + d
+  if (d.length === 13 && d.startsWith('55') && d[4] === '9') d = d.slice(0, 4) + d.slice(5)
+  return d
+}
+const same = (a, b) => {
+  const x = canon(a)
+  return x.length >= 8 && x === canon(b)
+}
 const UNLIMITED = clean((process.env.UNLIMITED_NUMBERS || '').split(','))
 export const OWNERS = UNLIMITED
 // lista extra que vem do site (atualizada a cada sinal de vida), para liberar números sem mexer no servidor
@@ -25,7 +39,7 @@ export function setIgnored(list) {
 }
 export function isIgnored(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
-  return ignored.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
+  return ignored.some((n) => same(d, n))
 }
 mkdirSync('data', { recursive: true })
 // quem pagou o Pix: número → até quando (ms). Vem do site a cada sinal de vida e na hora do pagamento.
@@ -53,19 +67,19 @@ export function setPaid(map, replace = false) {
 export function paidUntil(jid) {
   const d = digitsOf(jid)
   let best = 0
-  for (const [k, v] of Object.entries(paid)) if (v > Date.now() && (d === k || (d.length >= 8 && k.endsWith(d.slice(-8)) && d.endsWith(k.slice(-8))))) best = Math.max(best, v)
+  for (const [k, v] of Object.entries(paid)) if (v > Date.now() && same(d, k)) best = Math.max(best, v)
   return best
 }
 /** Dono do robô: os números do UNLIMITED_NUMBERS do servidor (a lista do site não conta). */
 export function isOwner(jid) {
   const d = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
-  return d.length >= 8 && UNLIMITED.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
+  return UNLIMITED.some((n) => same(d, n))
 }
 // modo teste (lista do painel): o número passa a ter o limite de quem não paga
 let testing = []
 export function isTesting(jid) {
   const d = digitsOf(jid)
-  return d.length >= 8 && testing.some((n) => d === n || d.endsWith(n.slice(-8)))
+  return testing.some((n) => same(d, n))
 }
 export function setTestingList(list) {
   if (!Array.isArray(list)) return
@@ -77,7 +91,7 @@ export function setTestingList(list) {
   roll()
   for (const j of Object.keys(state.counts)) {
     const d = digitsOf(j)
-    if (fresh.some((n) => d === n || d.endsWith(n.slice(-8)))) delete state.counts[j]
+    if (fresh.some((n) => same(d, n))) delete state.counts[j]
   }
   save()
 }
@@ -85,7 +99,7 @@ export function isUnlimited(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
   if (paidUntil(jid)) return true
   if (isTesting(jid)) return false
-  return [...UNLIMITED, ...extra].some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
+  return [...UNLIMITED, ...extra].some((n) => same(d, n))
 }
 const FILE = 'data/limites.json'
 

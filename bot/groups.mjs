@@ -229,16 +229,17 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
   async function allow(sock, gid, m, owner, who, botNumber) {
     const g = gidOf(gid)
     roll()
-    if ((owner && !isTesting(who)) || isUnlimited(who)) return true
+    // sem nenhum await antes de contar: quem passa já reserva a figurinha
+    if ((owner && !isTesting(who)) || isUnlimited(who)) return count(gid, owner, who, false)
     if (isPaid(gid)) {
       if ((st.made[g] || 0) >= GROUP_DAILY) {
         await say(sock, gid, `⏸️ O grupo chegou a ${GROUP_DAILY} figurinhas hoje. Amanhã tem mais!`, m)
         return false
       }
-      return true
+      return count(gid, owner, who)
     }
     const k = personKey(gid, who)
-    if ((st.person[k] || 0) < GROUP_FREE) return true
+    if ((st.person[k] || 0) < GROUP_FREE) return count(gid, owner, who)
     // acabaram as grátis dela hoje: avisa marcando a pessoa, uma vez por dia
     if (!st.told[k]) {
       st.told[k] = 1
@@ -256,11 +257,21 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     return false
   }
 
-  function count(gid, owner, who) {
+  function count(gid, owner, who, person = true) {
     const g = gidOf(gid)
     roll()
     st.made[g] = (st.made[g] || 0) + 1
-    if (!isPaid(gid) && !(owner && !isTesting(who))) st.person[personKey(gid, who)] = (st.person[personKey(gid, who)] || 0) + 1
+    const k = person && !isPaid(gid) && !(owner && !isTesting(who)) ? personKey(gid, who) : null
+    if (k) st.person[k] = (st.person[k] || 0) + 1
+    save()
+    return { day: st.day, g, k }
+  }
+  /** Desfaz a contagem de uma figurinha que falhou (se ainda for o mesmo dia). */
+  function uncount(c) {
+    roll()
+    if (!c || c.day !== st.day) return
+    if (st.made[c.g] > 0) st.made[c.g]--
+    if (c.k && st.person[c.k] > 0) st.person[c.k]--
     save()
   }
 
@@ -315,16 +326,18 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     }
     if (!media) return say(sock, gid, USAGE, m)
     if (media.size > MAX_MEDIA) return say(sock, gid, '📦 Arquivo grande demais. Mande um vídeo mais curto.', m)
-    if (!(await allow(sock, gid, m, owner, sender || gid, botIds[0]))) return
+    // confere e já conta na mesma hora (várias mídias de uma vez não passam do limite); devolve se falhar
+    const counted = await allow(sock, gid, m, owner, sender || gid, botIds[0])
+    if (!counted) return
 
     const parts = textParts(rest)
     const job = queue.then(async () => {
       try {
         await sock.sendPresenceUpdate('composing', gid).catch(() => {})
         const r = await makeFrom(sock, gid, src, media, parts, m)
-        count(gid, owner, sender || gid)
         log.log?.(`grupo ${gid}: figurinha (${r.kind}${r.sound ? ', com som' : ''})`)
       } catch (e) {
+        uncount(counted)
         log.error?.(`grupo ${gid}: falhou`, e?.message)
         await say(sock, gid, '😕 Não consegui fazer essa. Tente outra foto ou vídeo.', m)
       } finally {
