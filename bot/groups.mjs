@@ -240,9 +240,11 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       save()
       const tag = m.key.participant || who
       await sock.sendMessage(gid, {
-        text: `@${digits(tag)} suas ${GROUP_FREE} grátis de hoje aqui no grupo acabaram 😅\n` +
-          `📲 Continue no privado${botNumber ? `: wa.me/${botNumber}` : ''} ou no site: zapfig.site\n` +
-          `💠 Grupo todo sem limite: *pagar* (${GROUP_PRICE}/30 dias)`,
+        text: `@${digits(tag)} acabaram suas ${GROUP_FREE} grátis de hoje no grupo 😅\n\n` +
+          `Pra continuar agora:\n` +
+          (botNumber ? `📲 No privado: wa.me/${botNumber}\n` : '') +
+          `🌐 No site: zapfig.site\n\n` +
+          `👥 Grupo todo sem limite: mande *pagar* (${GROUP_PRICE}/mês)`,
         mentions: [tag],
       }, { quoted: m }).catch((e) => log.error?.('grupo: não mandei', e?.message))
     }
