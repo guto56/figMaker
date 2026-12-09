@@ -64,6 +64,8 @@ export async function asBlob(x: Blob | string): Promise<Blob> {
 }
 
 export function download(blob: Blob, name: string) {
+  // conta a figurinha baixada no site (só o número do dia, nada sobre quem baixou)
+  if (/\.(webp|zip)$/i.test(name)) try { navigator.sendBeacon?.('/api/stat/dl') } catch { /* sem contagem */ }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = name

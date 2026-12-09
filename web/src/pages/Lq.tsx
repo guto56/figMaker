@@ -6,7 +6,7 @@ const KEY = 'lq7k'
 const POLL = 20_000 // atualização sozinha: só com a aba visível, sem pedidos sobrepostos, recua quando falha
 const MAX_BACKOFF = 5 * 60_000
 
-type Hb = { at: number; connected: boolean; since: number; version?: string; updateError?: string; broadcast?: { id: string; sent: number; failed: number; done: boolean; running: boolean }; selftest?: { at: number; fails: string[] }; stats?: { lastNumber?: number; today?: { people: number }; owners?: string[] } }
+type Hb = { at: number; connected: boolean; since: number; version?: string; updateError?: string; broadcast?: { id: string; sent: number; failed: number; done: boolean; running: boolean }; selftest?: { at: number; fails: string[] }; stats?: { lastNumber?: number; today?: { people: number }; owners?: string[]; usage?: Record<string, Partial<Record<'private' | 'group' | 'site', number>>> } }
 type State = {
   now: number
   hb: Hb | null
@@ -17,6 +17,7 @@ type State = {
   paid: Record<string, number>
   groups: Record<string, number>
   trials?: Record<string, number>
+  siteDownloads?: Record<string, number>
   groupInfo: { at: number; list: { id: string; name: string; size: number }[] } | null
   payments: { user: string; plan: string; amount: number; at: number; group?: string }[]
   broadcast: { id: string; text: string; total: number } | null
@@ -527,7 +528,8 @@ function StatusTab({ st, act, ask, busy, apiKey }: { st: State; act: Act; ask: A
           <button className="btn-soft" disabled={busy} onClick={() => act({ op: 'contacts.refresh' }, 'Contatos pedidos ao robô.')}>Recarregar contatos</button>
         </div>
       </Card>
-      <Card i={1} title="Logs">
+      <UsageCard st={st} />
+      <Card i={2} title="Logs">
         <div className="flex gap-2">
           <select className="field max-w-44" value={since} onChange={(e) => setSince(e.target.value)} aria-label="Período">
             {['-10min', '-30min', '-60min', '-3h', '-12h'].map((s) => <option key={s} value={s}>{s.replace('-', 'últimos ')}</option>)}
@@ -703,7 +705,7 @@ function GroupsTab({ st, act, ask, busy }: { st: State; act: Act; ask: Ask; busy
     // só os grupos em que o robô está agora (a lista vem dele)
     const ids = new Set(st.groupInfo ? info.keys() : [])
     return [...ids]
-      .map((id) => ({ id, name: info.get(id)?.name || '(robô fora do grupo)', size: info.get(id)?.size ?? 0, until: st.groups[id] || 0, inside: info.has(id), trial: !!st.trials?.[id] && st.trials[id] === st.groups[id] }))
+      .map((id) => ({ id, name: info.get(id)?.name || '(grupo sem nome)', size: info.get(id)?.size ?? 0, until: st.groups[id] || 0, inside: info.has(id), trial: !!st.trials?.[id] && st.trials[id] === st.groups[id] }))
       .sort((a, b) => Number(b.until > Date.now()) - Number(a.until > Date.now()) || b.size - a.size)
   }, [st])
   const shown = rows.filter((g) => !q || g.name.toLowerCase().includes(q.toLowerCase()))
@@ -893,6 +895,78 @@ function ConfigTab({ st, act, busy }: { st: State; act: Act; busy: boolean }) {
         <button className="btn-main" disabled={busy || !dirty} onClick={() => act({ op: 'config.set', ...c }, 'Salvo. Vale em até 1 minuto.')}>Salvar</button>
         {dirty && <button className="btn-ghost fade-in" onClick={() => setC(init)}>Desfazer</button>}
       </div>
+    </Card>
+  )
+}
+
+/* ---------- De onde vêm as figurinhas ---------- */
+const SOURCES = [
+  { k: 'private', label: 'WhatsApp privado', color: '#16a34a' },
+  { k: 'group', label: 'Grupos', color: '#2563eb' },
+  { k: 'site', label: 'Site → WhatsApp', color: '#c2501b' },
+  { k: 'dl', label: 'Baixadas no site', color: '#a16207' },
+] as const
+type SrcKey = (typeof SOURCES)[number]['k']
+
+function UsageCard({ st }: { st: State }) {
+  const [range, setRange] = useState<1 | 7 | 14>(7)
+  const days = useMemo(() => {
+    const u = st.hb?.stats?.usage ?? {}
+    const dl = st.siteDownloads ?? {}
+    return Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.now() - (13 - i) * 86400_000).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
+      const row = u[d] ?? {}
+      return { d, private: row.private ?? 0, group: row.group ?? 0, site: row.site ?? 0, dl: dl[d] ?? 0 } as Record<SrcKey, number> & { d: string }
+    })
+  }, [st])
+  const slice = days.slice(-range)
+  const totals = SOURCES.map((s) => ({ ...s, v: slice.reduce((a, x) => a + x[s.k], 0) }))
+  const all = totals.reduce((a, x) => a + x.v, 0)
+  const ranked = [...totals].sort((a, b) => b.v - a.v)
+  const max = Math.max(1, ...days.map((x) => SOURCES.reduce((a, s) => a + x[s.k], 0)))
+  return (
+    <Card
+      i={1}
+      title="De onde vêm as figurinhas"
+      right={
+        <div className="flex rounded-full bg-surface p-0.5 text-xs">
+          {([1, 7, 14] as const).map((r) => (
+            <button key={r} onClick={() => setRange(r)} aria-pressed={range === r} className={`rounded-full px-2.5 py-1 transition-colors ${range === r ? 'bg-ink text-paper' : 'text-muted'}`}>{r === 1 ? 'hoje' : `${r}d`}</button>
+          ))}
+        </div>
+      }
+    >
+      <div className="mb-3 flex items-baseline gap-2">
+        <span className="text-3xl tabular-nums"><Num value={all} /></span>
+        <span className="text-sm text-muted">figurinhas {range === 1 ? 'hoje' : `nos últimos ${range} dias`}</span>
+      </div>
+      <div className="mb-4 flex h-3 overflow-hidden rounded-full bg-line/60" aria-hidden="true">
+        {ranked.map((s) => s.v > 0 && <div key={s.k} className="h-full transition-[width] duration-700 ease-out motion-reduce:transition-none" style={{ width: `${(s.v / Math.max(1, all)) * 100}%`, background: s.color }} />)}
+      </div>
+      <ul className="space-y-2.5">
+        {ranked.map((s, i) => (
+          <li key={s.k} className="pop-in flex items-center gap-3" style={{ animationDelay: `${i * 50}ms` }}>
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
+            <span className="flex-1 text-[15px]">{s.label}</span>
+            <span className="tabular-nums"><Num value={s.v} /></span>
+            <span className="w-11 text-right text-sm tabular-nums text-muted">{all ? Math.round((s.v / all) * 100) : 0}%</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-5 flex h-24 items-end gap-1" role="img" aria-label="Figurinhas por dia e por origem, últimos 14 dias">
+        {days.map((x, i) => {
+          const tot = SOURCES.reduce((a, s) => a + x[s.k], 0)
+          return (
+            <div key={x.d} className={`flex h-full flex-1 flex-col justify-end ${i < 14 - range ? 'opacity-35' : ''}`} title={`${x.d.slice(8)}/${x.d.slice(5, 7)}: ${SOURCES.map((s) => `${s.label} ${x[s.k]}`).join(' · ')}`}>
+              <div className="bar-grow flex w-full flex-col-reverse overflow-hidden rounded-t-md" style={{ height: `${Math.max(tot ? 4 : 2, (tot / max) * 100)}%`, animationDelay: `${i * 30}ms`, background: tot ? undefined : 'var(--p-line)' }}>
+                {SOURCES.map((s) => x[s.k] > 0 && <div key={s.k} style={{ height: `${(x[s.k] / tot) * 100}%`, background: s.color }} />)}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-1.5 flex justify-between text-[11px] text-muted"><span>{days[0].d.slice(8)}/{days[0].d.slice(5, 7)}</span><span>hoje</span></div>
+      <p className="mt-3 text-xs text-muted">A contagem por origem começou em 09/12.</p>
     </Card>
   )
 }

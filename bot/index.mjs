@@ -22,7 +22,7 @@ import { createFlow } from './flow.mjs'
 import { createGroups, groupPitch, setGroupConfig } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
-import { OWNERS, isIgnored, markActive, setDailyLimit, setExtraUnlimited, setIgnored, setPaid, setTestingList, todayStats } from './limits.mjs'
+import { OWNERS, countUse, isIgnored, markActive, usageDays, setDailyLimit, setExtraUnlimited, setIgnored, setPaid, setTestingList, todayStats } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
@@ -156,7 +156,7 @@ async function groupInfo() {
 
 async function heartbeat() {
   try {
-    const stats = { lastNumber: lastNumber(), today: todayStats(), owners: OWNERS }
+    const stats = { lastNumber: lastNumber(), today: todayStats(), owners: OWNERS, usage: usageDays() }
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus(), selftest: selftestResult || undefined, stats, groupInfo: await groupInfo() }) })
     if (r.ok) selftestResult = null
     const d = await r.json().catch(() => ({}))
@@ -304,7 +304,10 @@ async function sendSticker(sock, jid, job, quoted) {
   const msg = generateWAMessageFromContent(jid, content, { userJid: sock.user?.id, quoted })
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id })
   remember(msg.key.id, msg.message)
-  if (!job.number) storeFig(n, { jid, alt: job.alt, kind: job.kind, ...original })
+  if (!job.number) {
+    storeFig(n, { jid, alt: job.alt, kind: job.kind, ...original })
+    countUse(job.src || (String(jid).endsWith('@g.us') ? 'group' : 'private'))
+  }
   markActive(jid)
   return n
 }
@@ -487,7 +490,7 @@ async function handle(sock, m, live = true) {
       await sock.sendMessage(jid, { text: 'Esse código expirou ou já foi usado. Gere outro no site do Zapfig.' }, { quoted: m })
       return
     }
-    const n = await sendSticker(sock, jid, { ...job, alt }, m)
+    const n = await sendSticker(sock, jid, { ...job, alt, src: 'site' }, m)
     await sock.sendMessage(jid, { text: `Figurinha *#${n}* 🔢\nSe um dia o som sumir, mande *#${n}* aqui que eu mando de novo.` }).catch(() => {})
     await api(`/api/bot/send/${code}/done`, { method: 'POST' }).catch(() => {})
     track(m.key.remoteJidAlt || jid, 'code')

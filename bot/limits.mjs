@@ -126,6 +126,27 @@ export function markActive(jid) {
     /* sem disco: fica só na memória */
   }
 }
+// figurinhas entregues por origem e por dia (privado, grupo, site): para o painel
+const USE_FILE = 'data/uso.json'
+let usage = {}
+try {
+  usage = JSON.parse(readFileSync(USE_FILE, 'utf8'))
+} catch {
+  /* primeiro uso */
+}
+export function countUse(kind) {
+  const d = today()
+  usage[d] = usage[d] || {}
+  usage[d][kind] = (usage[d][kind] || 0) + 1
+  for (const k of Object.keys(usage).sort().slice(0, -40)) delete usage[k]
+  try {
+    writeFileSync(USE_FILE, JSON.stringify(usage))
+  } catch {
+    /* sem disco: fica só na memória */
+  }
+}
+/** Últimos 14 dias: { 'AAAA-MM-DD': { private, group, site } }. */
+export const usageDays = () => Object.fromEntries(Object.entries(usage).sort().slice(-14))
 /** Uso de hoje no privado: pessoas diferentes que receberam figurinha. */
 export function todayStats() {
   if (active.day !== today()) active = { day: today(), people: [] }

@@ -1523,6 +1523,15 @@ async function botPix(req: Request, env: Env, url: URL) {
   }
 }
 
+/** Conta figurinhas baixadas no site (por dia, horário de Brasília); sem dados de quem baixou. */
+const brDay = (ms = Date.now()) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })
+async function statDownload(req: Request, env: Env) {
+  if (await limited(env, `dl:${ip(req)}`, 60, 3600_000)) return new Response(null, { status: 204 })
+  await env.DB.prepare("INSERT INTO bot_state (k, v, expires_at) VALUES (?, '1', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(CAST(v AS INTEGER) + 1 AS TEXT)")
+    .bind(`stat:dl:${brDay()}`, Date.now() + 60 * 86400_000).run()
+  return new Response(null, { status: 204 })
+}
+
 /* ---------------- Painel do dono (caminho disfarçado, senha ADMIN_KEY) ---------------- */
 const digitsOnly = (v: unknown) => String(v ?? '').replace(/\D/g, '')
 async function adminAuth(req: Request, env: Env) {
@@ -1557,6 +1566,7 @@ async function admin(req: Request, env: Env, url: URL) {
       paid: (await store.get<Record<string, number>>('bot:paid')) ?? {},
       groups: await groupList(store),
       trials: (await stGet<Record<string, number>>(env, 'bot:trials')) ?? {},
+      siteDownloads: Object.fromEntries((await env.DB.prepare("SELECT k, v FROM bot_state WHERE k LIKE 'stat:dl:%' ORDER BY k DESC LIMIT 14").all<{ k: string; v: string }>()).results.map((r) => [r.k.slice(8), Number(r.v) || 0])),
       groupInfo: await stGet(env, 'bot:groupinfo'),
       payments: logs,
       broadcast: job ? { id: job.id, text: job.text, total: job.numbers?.length ?? 0 } : null,
@@ -1740,6 +1750,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/contacts') return await botContacts(req, env)
   if (p === '/api/bot/broadcast') return await botBroadcast(req, env)
   if (p.startsWith('/api/lq7/')) return await admin(req, env, url)
+  if (p === '/api/stat/dl' && method === 'POST') return await statDownload(req, env)
   if (p === '/api/bot/pix' || p.startsWith('/api/bot/pix/')) return await botPix(req, env, url)
   if (p === '/api/pix/webhook' && method === 'POST') {
     if (await limited(env, `wh:${ip(req)}`, 120)) return new Response('ok')
