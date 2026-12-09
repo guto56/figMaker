@@ -338,9 +338,19 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
   /** Robô adicionado a um grupo: se apresenta. */
   async function onParticipants(sock, ev, botIds) {
     if (ev?.action !== 'add') return
-    const ids = (ev.participants || []).map((p) => digits(typeof p === 'string' ? p : p?.id || p?.phoneNumber || ''))
+    const ids = (ev.participants || []).flatMap((p) => (typeof p === 'string' ? [p] : [p?.id, p?.phoneNumber, p?.lid]).filter(Boolean).map(digits))
     if (!ids.some((d) => botIds.includes(d))) return
-    const gid = ev.id
+    return onJoin(sock, ev.id)
+  }
+
+  /** Robô entrou no grupo (adicionado agora ou grupo criado com ele): boas-vindas uma vez. */
+  async function onJoin(sock, gid) {
+    if (!gid || !String(gid).endsWith('@g.us')) return
+    const g = gidOf(gid)
+    // o mesmo ingresso pode chegar por dois eventos (e de novo ao reconectar)
+    if (Date.now() - (st.welcomed?.[g] || 0) < 6 * 3600_000) return
+    st.welcomed = { ...(st.welcomed || {}), [g]: Date.now() }
+    save()
     log.log?.(`grupo ${gid}: robô adicionado`)
     // 1º dia grátis para todos (uma vez por grupo; o site confere)
     let trial = 0
@@ -383,5 +393,5 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     }
   }
 
-  return { handle, onParticipants, tick, setGroups, isPaid, groupUntil, textParts }
+  return { handle, onParticipants, onJoin, tick, setGroups, isPaid, groupUntil, textParts }
 }

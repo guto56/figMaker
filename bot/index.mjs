@@ -431,7 +431,7 @@ async function grantGroup(gid, days, trial = false) {
 const groupMeta = new Map() // grupo → { at, meta }
 let sockRef = null
 const groups = createGroups({ sendSticker, pix, grant: grantGroup, log: console })
-const botIds = (sock) => [sock?.user?.id, sock?.user?.lid].filter(Boolean).map((j) => String(j).split('@')[0].split(':')[0])
+const botIds = (sock) => [sock?.user?.id, sock?.user?.lid, sock?.authState?.creds?.me?.lid].filter(Boolean).map((j) => String(j).split('@')[0].split(':')[0])
 const GROUP_ASK = /^(?:grupo|grupos|plano (?:de |para |pra )?grupos?|(?:robo|bot|zapfig) (?:no|pro|para o|pra o|em) grupo|colocar no grupo|como coloco no grupo|quero no (?:meu )?grupo)$/
 setInterval(() => groups.tick(currentSock).catch((e) => console.error('grupos:', e?.message)), 3600_000).unref?.()
 
@@ -543,7 +543,15 @@ async function start() {
   // robô adicionado a um grupo: se apresenta e explica o plano
   sock.ev.on('group-participants.update', (ev) => {
     groupMeta.delete(ev.id)
-    groups.onParticipants(sock, ev, botIds(sock)).catch((e) => console.error('grupo:', e?.message))
+    // o robô entrou ou saiu: a lista de grupos do painel atualiza no próximo sinal de vida
+    const me = botIds(sock)
+    if ((ev.participants || []).some((p) => (typeof p === 'string' ? [p] : [p?.id, p?.phoneNumber, p?.lid]).filter(Boolean).some((j) => me.includes(String(j).split('@')[0].split(':')[0])))) groupInfoAt = 0
+    groups.onParticipants(sock, ev, me).catch((e) => console.error('grupo:', e?.message))
+  })
+  // quem é adicionado a um grupo recebe "create" (não "add"): é assim que o robô fica sabendo
+  sock.ev.on('groups.upsert', (list) => {
+    groupInfoAt = 0
+    for (const g of list || []) groups.onJoin(sock, g.id).catch((e) => console.error('grupo:', e?.message))
   })
   sock.ev.on('groups.update', (list) => list.forEach((g) => groupMeta.delete(g.id)))
 

@@ -700,7 +700,8 @@ function GroupsTab({ st, act, ask, busy }: { st: State; act: Act; ask: Ask; busy
   const [open, setOpen] = useState<string | null>(null)
   const rows = useMemo(() => {
     const info = new Map((st.groupInfo?.list ?? []).map((g) => [g.id, g]))
-    const ids = new Set([...info.keys(), ...Object.keys(st.groups)])
+    // só os grupos em que o robô está agora (a lista vem dele)
+    const ids = new Set(st.groupInfo ? info.keys() : [])
     return [...ids]
       .map((id) => ({ id, name: info.get(id)?.name || '(robô fora do grupo)', size: info.get(id)?.size ?? 0, until: st.groups[id] || 0, inside: info.has(id), trial: !!st.trials?.[id] && st.trials[id] === st.groups[id] }))
       .sort((a, b) => Number(b.until > Date.now()) - Number(a.until > Date.now()) || b.size - a.size)
