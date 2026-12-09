@@ -7,11 +7,11 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { isOwner } from './limits.mjs'
+import { isOwner, isUnlimited } from './limits.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio } from './maker.mjs'
 
 export const GROUP_PRICE = 'R$ 9,90'
-export const GROUP_TRIAL = Number(process.env.GROUP_TRIAL || 3) // figurinhas grátis por grupo, para testar
+export const GROUP_FREE = Number(process.env.GROUP_FREE || 2) // grátis por pessoa por dia em grupo sem plano (separado do privado)
 const GROUP_DAILY = Number(process.env.GROUP_DAILY || 150) // teto por grupo por dia (uso justo)
 const MAX_MEDIA = 40 * 1024 * 1024
 const DAY = 24 * 3600_000
@@ -24,7 +24,7 @@ export const groupPitch = (botNumber) =>
   `1️⃣ Salve este número${botNumber ? ` (+${botNumber})` : ''}\n` +
   `2️⃣ No grupo: *Adicionar membro* → Zapfig\n` +
   `3️⃣ Lá, mande *pagar*\n\n` +
-  `🎁 O grupo ganha ${GROUP_TRIAL} grátis para testar.`
+  `🎁 Sem pagar, cada pessoa do grupo faz ${GROUP_FREE} por dia.`
 
 const USAGE =
   `📷 Foto, vídeo ou GIF com a legenda *fig*\n` +
@@ -83,7 +83,7 @@ export function textParts(raw) {
 
 export function createGroups({ sendSticker, pix = null, grant = null, log = console, fetchMedia = null }) {
   mkdirSync('data', { recursive: true })
-  let st = { paid: {}, trial: {}, day: today(), made: {}, reminded: {}, expired: {}, offered: {} }
+  let st = { paid: {}, day: today(), made: {}, person: {}, told: {}, reminded: {}, expired: {} }
   try {
     st = { ...st, ...JSON.parse(readFileSync(FILE, 'utf8')) }
   } catch {
@@ -97,7 +97,9 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     }
   }
   const roll = () => {
-    if (st.day !== today()) Object.assign(st, { day: today(), made: {} })
+    if (st.day !== today()) Object.assign(st, { day: today(), made: {}, person: {}, told: {} })
+    st.person ||= {}
+    st.told ||= {}
   }
 
   /** Lista do site (a cada sinal de vida): grupo → até quando. Fica a maior data. */
@@ -209,11 +211,13 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     return Buffer.concat(chunks)
   }
 
-  /** Pode fazer agora? Grupo pago (com teto diário) ou ainda nas grátis. Responde quando não pode. */
-  async function allow(sock, gid, m, owner) {
+  const personKey = (gid, who) => `${gidOf(gid)}|${digits(who)}`
+
+  /** Pode fazer agora? Grupo pago (com teto diário) ou a pessoa ainda tem as grátis do dia. Responde quando não pode. */
+  async function allow(sock, gid, m, owner, who, botNumber) {
     const g = gidOf(gid)
     roll()
-    if (owner) return true
+    if (owner || isUnlimited(who)) return true
     if (isPaid(gid)) {
       if ((st.made[g] || 0) >= GROUP_DAILY) {
         await say(sock, gid, `⏸️ O grupo chegou a ${GROUP_DAILY} figurinhas hoje. Amanhã tem mais!`, m)
@@ -221,24 +225,28 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       }
       return true
     }
-    if ((st.trial[g] || 0) < GROUP_TRIAL) return true
-    // sem plano e sem grátis: oferece, no máximo a cada 30 minutos
-    if (Date.now() - (st.offered[g] || 0) > 30 * 60_000) {
-      st.offered[g] = Date.now()
+    const k = personKey(gid, who)
+    if ((st.person[k] || 0) < GROUP_FREE) return true
+    // acabaram as grátis dela hoje: avisa marcando a pessoa, uma vez por dia
+    if (!st.told[k]) {
+      st.told[k] = 1
       save()
-      const ended = groupUntil(gid) && !isPaid(gid)
-      await say(sock, gid,
-        (ended ? '⏰ O plano do grupo venceu.' : `🎁 Acabaram as ${GROUP_TRIAL} grátis do grupo.`) +
-        `\n💠 Todos sem limite: *${GROUP_PRICE} por 30 dias*. Mande *pagar*.`, m)
+      const tag = m.key.participant || who
+      await sock.sendMessage(gid, {
+        text: `@${digits(tag)} suas ${GROUP_FREE} grátis de hoje aqui no grupo acabaram 😅\n` +
+          `📲 Continue no privado${botNumber ? `: wa.me/${botNumber}` : ''} ou no site: zapfig.site\n` +
+          `💠 Grupo todo sem limite: *pagar* (${GROUP_PRICE}/30 dias)`,
+        mentions: [tag],
+      }, { quoted: m }).catch((e) => log.error?.('grupo: não mandei', e?.message))
     }
     return false
   }
 
-  function count(gid, owner) {
+  function count(gid, owner, who) {
     const g = gidOf(gid)
     roll()
     st.made[g] = (st.made[g] || 0) + 1
-    if (!isPaid(gid) && !owner) st.trial[g] = (st.trial[g] || 0) + 1
+    if (!isPaid(gid) && !owner) st.person[personKey(gid, who)] = (st.person[personKey(gid, who)] || 0) + 1
     save()
   }
 
@@ -261,10 +269,10 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     const called = rest !== null
     if ((called && PAY.test(cmd)) || /^(?:pagar|renovar|assinar)(?: zapfig)?$/.test(plain) || (owner && /^pagar teste$/.test(cmd))) return startPix(sock, gid, sender || gid, m, cmd === 'pagar teste')
     if ((called && STATUS.test(cmd)) || plain === 'plano zapfig') {
-      const g = gidOf(gid)
       if (isPaid(gid)) return say(sock, gid, `✅ Liberado até *${brDate(groupUntil(gid))}*. Para somar 30 dias: *pagar*`, m)
-      const left = Math.max(0, GROUP_TRIAL - (st.trial[g] || 0))
-      return say(sock, gid, `📅 Sem plano${left ? ` (restam ${left} grátis)` : ''}.\n💠 Todos sem limite: *${GROUP_PRICE} por 30 dias*. Mande *pagar*.`, m)
+      roll()
+      const left = Math.max(0, GROUP_FREE - (st.person[personKey(gid, sender)] || 0))
+      return say(sock, gid, `📅 Sem plano: cada pessoa faz ${GROUP_FREE} por dia (você ainda tem ${left}).\n💠 Todos sem limite: *${GROUP_PRICE} por 30 dias*. Mande *pagar*.`, m)
     }
     if (owner) {
       const g = (called ? cmd : '').match(/^(?:liberar|ativar) (?:grupo )?(\d{1,3})(?: dias?)?$/)
@@ -293,21 +301,15 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     }
     if (!media) return say(sock, gid, USAGE, m)
     if (media.size > MAX_MEDIA) return say(sock, gid, '📦 Arquivo grande demais. Mande um vídeo mais curto.', m)
-    if (!(await allow(sock, gid, m, owner))) return
+    if (!(await allow(sock, gid, m, owner, sender || gid, botIds[0]))) return
 
     const parts = textParts(rest)
     const job = queue.then(async () => {
       try {
         await sock.sendPresenceUpdate('composing', gid).catch(() => {})
         const r = await makeFrom(sock, gid, src, media, parts, m)
-        count(gid, owner)
+        count(gid, owner, sender || gid)
         log.log?.(`grupo ${gid}: figurinha (${r.kind}${r.sound ? ', com som' : ''})`)
-        const g = gidOf(gid)
-        if (!isPaid(gid) && !owner) {
-          const left = Math.max(0, GROUP_TRIAL - (st.trial[g] || 0))
-          if (left === 0) await say(sock, gid, `🎁 Essa foi a última grátis.\n💠 Todos sem limite: *${GROUP_PRICE} por 30 dias*. Mande *pagar*.`)
-          else if (left === GROUP_TRIAL - 1) await say(sock, gid, `🎁 Restam ${left} grátis no grupo · sem limite: *pagar* (${GROUP_PRICE}/30 dias)`)
-        }
       } catch (e) {
         log.error?.(`grupo ${gid}: falhou`, e?.message)
         await say(sock, gid, '😕 Não consegui fazer essa. Tente outra foto ou vídeo.', m)
@@ -328,7 +330,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     log.log?.(`grupo ${gid}: robô adicionado`)
     const status = isPaid(gid)
       ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
-      : `🎁 ${GROUP_TRIAL} grátis para testar · todos sem limite: *${GROUP_PRICE}/30 dias* (mande *pagar*)`
+      : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${GROUP_PRICE}/30 dias* (mande *pagar*)`
     await say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n${status}`)
   }
 

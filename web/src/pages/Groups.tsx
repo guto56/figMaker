@@ -4,7 +4,6 @@ import { WhatsAppIcon } from '../components/ReceiveWhatsApp'
 import { SoundIcon } from '../components/StickerTile'
 import { botInfo } from '../lib/api'
 
-const PRICE = 'R$ 9,90'
 const pretty = (n: string) => (n.length === 13 ? `+${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4, 9)}-${n.slice(9)}` : n.length === 12 ? `+${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4, 8)}-${n.slice(8)}` : `+${n}`)
 
 type Msg = { who?: string; color?: string; me?: boolean; kind: 'text' | 'photo' | 'sticker' | 'pix'; text?: string; img?: string; sound?: boolean; reply?: string }
@@ -16,7 +15,7 @@ const chat: Msg[] = [
   { who: 'Léo', color: '#2f6db5', kind: 'text', text: 'fig', reply: '🎬 Vídeo' },
   { who: 'Zapfig', color: '#1f7a4d', kind: 'sticker', img: '/seed/bebe-rindo.webp', sound: true },
   { who: 'Bia', color: '#8a5a12', kind: 'text', text: 'pagar' },
-  { who: 'Zapfig', color: '#1f7a4d', kind: 'pix', text: `💠 Pix de ${PRICE} · 30 dias no grupo` },
+  { who: 'Zapfig', color: '#1f7a4d', kind: 'pix', text: '💠 Pix do plano · 30 dias no grupo' },
   { who: 'Zapfig', color: '#1f7a4d', kind: 'text', text: '✅ Pago! Grupo liberado para todos, sem limite 🎉' },
 ]
 
@@ -56,12 +55,12 @@ const commands: Array<[string, string]> = [
   ['responder com fig', 'responda qualquer foto, vídeo ou figurinha do grupo'],
   ['fig sem som', 'vídeo sem o som (por padrão vai com som)'],
   ['fig plano', 'mostra até quando o grupo está liberado'],
-  ['pagar', `gera o Pix de ${PRICE} no grupo`],
+  ['pagar', 'gera o Pix do plano no próprio grupo'],
 ]
 
 const faqs: Array<[string, string]> = [
   ['Quem paga?', 'Qualquer pessoa do grupo. Ela manda "pagar", o Pix aparece no grupo e, quando o Mercado Pago confirma, o robô libera todo mundo. Pagar de novo soma mais 30 dias.'],
-  ['Dá para testar antes?', 'Dá. Assim que entra, o robô dá 3 figurinhas grátis para o grupo testar.'],
+  ['Dá para usar sem pagar?', 'Dá. Sem plano, cada pessoa do grupo faz 2 figurinhas por dia (separado das do privado). Quando acabarem, o robô avisa e a pessoa pode continuar no privado ou no site.'],
   ['O robô fica respondendo todo mundo?', 'Não. Ele só fala quando alguém chama com "fig", menciona o robô ou manda "pagar". O resto da conversa ele ignora e não guarda.'],
   ['Tem algum limite?', 'É sem limite para uso normal. Para o robô continuar rápido para todos, cada grupo pode fazer até 150 figurinhas por dia.'],
   ['E quando vencer?', 'O robô avisa no grupo 3 dias antes e no dia que vence. É só mandar "pagar" de novo.'],
@@ -94,15 +93,15 @@ export default function Groups() {
           </p>
 
           <div className="mt-8 grid max-w-xl gap-5 rounded-xl2 bg-[#e7f3ec] p-6 ring-1 ring-[#b9dcc8]">
-            <p className="flex flex-wrap items-baseline gap-x-2">
-              <span className="whitespace-nowrap text-5xl tracking-[-0.03em] text-[#17603c]">{PRICE}</span>
-              <span className="text-[#2c4a3a]">por 30 dias, para o grupo todo</span>
+            <p>
+              <span className="block text-3xl tracking-[-0.03em] text-[#17603c]">Plano do grupo</span>
+              <span className="text-[#2c4a3a]">30 dias por Pix, para o grupo todo. O valor aparece no robô.</span>
             </p>
             <ul className="grid gap-2 text-[#2c4a3a]">
               <li>✅ Todos do grupo sem limite</li>
               <li>✅ Qualquer um paga por Pix, no próprio grupo</li>
               <li>✅ Vídeo vira figurinha animada com som</li>
-              <li>🎁 3 grátis para testar antes de pagar</li>
+              <li>🎁 Sem plano, cada pessoa faz 2 por dia no grupo</li>
             </ul>
             {groupLink ? (
               <div className="flex flex-wrap gap-3">
