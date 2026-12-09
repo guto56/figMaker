@@ -1,6 +1,6 @@
 // Plano para grupos: o robô entra no grupo e todo mundo faz figurinha sem limite.
 // R$ 9,90 por 30 dias, pago por Pix por qualquer membro (o tempo soma). Liberação pelo ID do grupo,
-// só com o pagamento confirmado no Mercado Pago (o site confere). Sem plano: 3 figurinhas grátis por grupo.
+// só com o pagamento confirmado no Mercado Pago (o site confere). Sem plano: 2 figurinhas grátis por pessoa por dia no grupo.
 //
 // No grupo o robô só responde a quem chama: mídia com a legenda "fig", resposta a uma mídia com "fig",
 // menção ao robô, ou os comandos "pagar", "plano" e "ajuda". Nada de enquetes nem conversa longa.

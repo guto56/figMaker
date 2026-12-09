@@ -110,7 +110,7 @@ export default function RobotPage() {
               ['Foto, vídeo e GIF', 'Vídeo e GIF viram figurinha animada.'],
               ['Busca memes e vídeos', 'Escreva o que procura (ex.: jacaré dançando) e escolha entre as opções.'],
               ['Figurinha numerada', 'Cada uma vem com um número. Sumiu o som? Mande o número (ex.: #230) e ela chega de novo.'],
-              ['3 por dia, grátis', 'Quer mais? Pix a partir de R$ 0,99 por um dia sem limite. Pelo site é à vontade.'],
+              ['2 por dia, grátis', 'Quer mais? Pix a partir de R$ 0,99 por um dia sem limite. Pelo site é à vontade.'],
               ['No seu grupo', 'Coloque o robô no grupo: cada pessoa faz 2 por dia, ou todos sem limite com o plano do grupo. Veja em zapfig.site/grupos.'],
             ].map(([t, d]) => (
               <li key={t} className="panel p-4">
@@ -143,7 +143,7 @@ export default function RobotPage() {
         <div className="mt-6 grid gap-3">
           {[
             ['Preciso digitar alguma coisa?', 'Quase nada. As perguntas vêm como enquete: é só tocar na opção. Se preferir, responda com o número da opção.'],
-            ['Por que só 3 por dia?', 'Para o robô continuar grátis e rápido para todo mundo. Quem quiser mais no mesmo dia pode mandar "pix" para o robô: 1 dia sem limite por R$ 0,99, 7 dias por R$ 2,49 ou 30 dias por R$ 4,90. Pelo site você cria e recebe no WhatsApp sem limite.'],
+            ['Por que só 2 por dia?', 'Para o robô continuar grátis e rápido para todo mundo. Quem quiser mais no mesmo dia pode mandar "pix" para o robô: 1 dia sem limite por R$ 0,99, 7 dias por R$ 2,49 ou 30 dias por R$ 4,90. Pelo site você cria e recebe no WhatsApp sem limite.'],
             ['O som da prévia ficou mais rápido que o da figurinha.', 'A prévia chega como mensagem de voz, e o WhatsApp toca na velocidade que você usou por último (1x, 1,5x ou 2x). Toque no botão de velocidade para voltar a 1x.'],
             ['Dá para colocar o robô num grupo?', 'Dá: mande foto ou vídeo com a legenda "fig" no grupo. Cada pessoa faz 2 por dia no grupo; com o plano do grupo, todo mundo faz sem limite. Veja como em zapfig.site/grupos.'],
             ['Errei uma escolha. Como recomeço?', 'Mande "cancelar" ou simplesmente mande outra foto ou vídeo.'],

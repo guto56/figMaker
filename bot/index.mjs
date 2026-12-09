@@ -260,7 +260,7 @@ async function sendSticker(sock, jid, job, quoted) {
   const original = { webp: job.webp, ogg: job.ogg || null }
   const n = job.number || nextNumber()
   // arquivo único a cada envio: a mesma foto não pode virar a mesma figurinha (celular reaproveita a antiga)
-  job = { ...job, webp: uniqueWebp(job.webp, `Zapfig #${n}`) }
+  job = { ...job, webp: uniqueWebp(job.webp, `zapfig.site #${n}`) }
   const media = await retry(() => prepareWAMessageMedia({ sticker: job.webp, isAnimated: job.kind === 'animated' }, upload))
   media.stickerMessage.isAnimated = job.kind === 'animated'
   if (job.ogg) {

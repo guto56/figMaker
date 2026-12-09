@@ -2,7 +2,7 @@
 // As figurinhas pedidas pelo site (código ZAPFIG) não contam.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
-export const DAILY_LIMIT = Number(process.env.DAILY_LIMIT || 3)
+export const DAILY_LIMIT = Number(process.env.DAILY_LIMIT || 2)
 // números sem limite (ex.: o dono), separados por vírgula; compara pelo final do número,
 // com e sem o 9 depois do DDD, porque o WhatsApp registra alguns números sem ele
 const clean = (list) => list.map((n) => String(n).replace(/\D/g, '')).filter((n) => n.length >= 8)

@@ -89,7 +89,7 @@ export function oggSeconds(buf) {
  * sem isso, a mesma foto gera o mesmo arquivo e um celular que já a favoritou mostra a versão
  * antiga (sem o som novo).
  */
-export function uniqueWebp(webp, name = 'Zapfig') {
+export function uniqueWebp(webp, name = 'zapfig.site', publisher = 'zapfig.site') {
   const buf = Buffer.from(webp)
   if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') return buf
   // lê os pedaços (chunks) do arquivo
@@ -128,7 +128,7 @@ export function uniqueWebp(webp, name = 'Zapfig') {
   const json = Buffer.from(JSON.stringify({
     'sticker-pack-id': `zapfig-${Date.now().toString(36)}-${randomBytes(6).toString('hex')}`,
     'sticker-pack-name': name,
-    'sticker-pack-publisher': 'zapfig.site',
+    'sticker-pack-publisher': publisher,
     emojis: ['😂'],
   }))
   const exif = Buffer.concat([Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0, 0, 0, 0, 0x16, 0x00, 0x00, 0x00]), json])

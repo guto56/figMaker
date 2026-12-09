@@ -12,9 +12,10 @@ Atualizado em 30/11/2026.
   - figurinha e áudio sempre como arquivos únicos (o celular não reaproveita versões antigas sem som);
   - reenvio quando o celular pede a mensagem de novo; primeira mensagem de contato novo não se perde;
   - ignora contas comerciais verificadas (selo azul) e a lista de números bloqueados;
-  - limite de 3 por dia; números sem limite e bloqueados são editados pelo site, sem mexer no servidor;
+  - limite de 2 por dia no privado (era 3, mudou em 09/12); números sem limite e bloqueados são editados pelo site, sem mexer no servidor;
   - atualização, versão e logs à distância pelo site (sem Cloud Shell);
-  - assinatura "feito por Augusto Luiz".
+  - assinatura "feito por Augusto Luiz";
+  - toda figurinha leva "zapfig.site #número" como nome do pacote e zapfig.site como autor (propaganda quando encaminhada).
 - **Site/Worker:** sinal de vida, alerta e códigos de envio no banco D1 (o KV grátis estourava); limites de publicação na galeria.
 - **Segurança:** revisão de 29/11 (IA, robô, limites) e reteste com 85 PASS, ver `SECURITY_REPORT.md`.
 
@@ -30,6 +31,14 @@ Atualizado em 30/11/2026.
    - **Monetag** (só até o AdSense aprovar): arquivo de verificação em web/public/sw.js (zona 12429253). Vignette (zona 12429397) ligada pelo web/.env.production; enquanto ligada, o CSP libera scripts/frames https. Ao aprovar o AdSense: apagar VITE_MONETAG_* e voltar o CSP (script-src, frame-src e connect-src sem "https:").
 3. **Pacotes patrocinados** por lojas e influenciadores locais.
 4. **Plano para grupos:** pronto (bot/groups.mjs). R$ 9,90 por 30 dias por Pix, pago no próprio grupo ("pagar"), liberação pelo ID do grupo só com o pagamento confirmado, tempo soma, aviso 3 dias antes e ao vencer, sem plano, 2 grátis por pessoa por dia no grupo (separado do privado; ao acabar, marca a pessoa e indica o privado/site), teto de 150 por dia por grupo. No grupo: mídia com a legenda "fig" ou resposta com "fig"; "fig plano", "fig ajuda". No privado: "grupo" explica como adicionar. Dono, no grupo: "fig liberar 30", "fig encerrar grupo", "pagar teste" (R$ 0,01, 1 hora).
+
+## Tráfego do site (a fazer)
+
+- **SEO das figurinhas e pacotes:** página de cada figurinha/pacote da galeria com título pesquisável ("figurinha do X para WhatsApp"), sitemap e Google Search Console.
+- **Robô empurrando para o site:** depois de cada figurinha, link "veja mais no site" com o pacote; hoje só manda para o site quando acaba o limite.
+- **Vídeos curtos (TikTok, Reels, Shorts):** figurinha com som sendo feita em 10 s em cima de meme do momento.
+- **Figurinhas do momento:** quando um meme viraliza, publicar o pacote no mesmo dia e divulgar.
+- **Grupos grandes:** divulgar em grupos de memes e de figurinhas (cada grupo com o robô traz gente nova).
 
 ## Próximas funcionalidades (ordem sugerida)
 0. **Código do site entregue uma vez só:** se a pessoa repete o mesmo `ZAPFIG <código>` enquanto o robô está fora do ar, ao voltar ele entrega a figurinha repetida (visto em 01/12 com o código 3NAMAJ, entregue 3 vezes). Guardar os códigos em andamento para não repetir.

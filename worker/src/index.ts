@@ -851,7 +851,7 @@ Como funciona no robô:
 - Etapas (por enquetes, é só tocar numa opção): 1) Fundo da foto (só foto): manter ou tirar o fundo; 2) Texto: sem texto, embaixo, em cima, ou em cima e embaixo; 3) Som: som do vídeo (se o vídeo tiver som), outro áudio (gravar segurando o microfone ou mandar um vídeo), som de meme (lista ou busca por nome), ou sem som. Antes de gerar, o robô manda uma prévia do som.
 - Em qualquer etapa dá para tocar em "⬅️ Voltar" ou digitar "voltar"; "cancelar" para parar.
 - Som: até 10 segundos. Arquivo até 25 MB. Vídeo usa os primeiros 10 segundos.
-- Limite: 3 figurinhas por dia pelo robô. No site https://zapfig.site é ilimitado e grátis, sem cadastro; e dá para receber no WhatsApp.
+- Limite: 2 figurinhas por dia pelo robô no privado. No site https://zapfig.site é ilimitado e grátis, sem cadastro; e dá para receber no WhatsApp.
 - Sem limite pelo robô: mande "pix" (1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90).
 - Robô no grupo: R$ 9,90 por 30 dias, todos do grupo sem limite; quem quer manda "grupo" aqui no privado para ver como adicionar. No grupo: mídia com a legenda "fig" vira figurinha; "pagar" no grupo gera o Pix.
 - Para guardar: tocar e segurar na figurinha → Favoritar. Para ouvir o som: tocar nela.
@@ -1201,7 +1201,7 @@ AJUDA / PROBLEMAS (use "answer" e ajude de verdade, sem mostrar menu):
 - "a figurinha não funciona/não aparece em outras conversas", "como uso em outro chat", "sumiu": toque e segure na figurinha → *Favoritar* ⭐. Depois, em qualquer conversa, toque no ícone de figurinha 🙂 ao lado do campo de texto → aba ⭐ Favoritas.
 - "não tem som", "o som não toca": toque na figurinha para tocar; o som só funciona no WhatsApp atualizado (de quem manda e de quem recebe). Se acabou de chegar e não toca, favorite e tente de novo.
 - "figurinha veio parada/sem mexer": só vídeo e GIF viram figurinha animada.
-- "acabou o limite": são 3 por dia no robô; no site https://zapfig.site é à vontade.
+- "acabou o limite": são 2 por dia no robô; no site https://zapfig.site é à vontade.
 - Perguntas sobre colocar o robô em grupo: explique o plano de grupo (R$ 9,90 por 30 dias, todos sem limite) e diga para mandar "grupo" aqui para ver o passo a passo.
 - Reclamação genérica ("não é isso", "não funciona", "deu erro"): pergunte em 1 frase o que aconteceu, sem mostrar o menu.
 

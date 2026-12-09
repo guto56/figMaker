@@ -31,7 +31,7 @@ const faqs: Array<[string, string]> = [
   ['A figurinha com som não toca. E agora?', 'Toque uma vez na figurinha: o som toca ao tocar. Se aparece o ícone de alto-falante riscado, ela está no mudo até você tocar. Se não toca de jeito nenhum, atualize o WhatsApp na loja de apps: a figurinha com som está chegando aos poucos para todo mundo.'],
   ['Preciso criar conta ou pagar?', 'Não. Criar, receber no WhatsApp e baixar é grátis e sem cadastro.'],
   ['Dá para colocar o robô no grupo?', 'Dá: adicione o número do Zapfig no grupo. Foto, vídeo ou GIF com a legenda "fig" vira figurinha na hora. Cada pessoa faz 2 por dia; com o plano do grupo, todos fazem sem limite.'],
-  ['Dá para fazer a figurinha só pelo WhatsApp?', 'Dá: mande uma foto, vídeo ou GIF para o robô do Zapfig. Ele pergunta se você quer texto e som (seu áudio ou um som de meme) e manda a figurinha pronta. São 3 por dia; pelo site é à vontade.'],
+  ['Dá para fazer a figurinha só pelo WhatsApp?', 'Dá: mande uma foto, vídeo ou GIF para o robô do Zapfig. Ele pergunta se você quer texto e som (seu áudio ou um som de meme) e manda a figurinha pronta. São 2 por dia; pelo site é à vontade.'],
   ['De quem é o número que manda a figurinha?', 'É o robô do Zapfig. Ele só responde quando você manda a mensagem com o código e não manda propaganda. Pode apagar a conversa depois, se quiser.'],
   ['Apareceu "código expirou". O que faço?', 'Cada código vale 30 minutos e serve uma vez. Volte ao site e toque de novo em "Receber no meu WhatsApp".'],
   ['O WhatsApp não abriu quando toquei no botão.', 'Aparece um botão "Abrir o WhatsApp" logo abaixo: toque nele. No computador, ele abre o WhatsApp Web ou o app do WhatsApp.'],
