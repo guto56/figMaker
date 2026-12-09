@@ -1658,7 +1658,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
 
-  const welcome = () => `Oi! Sou o Zapfig 🤖 Faço figurinhas com texto e som 🔊\n\n📷 Mande foto, vídeo ou GIF\n✍️ Ou peça escrevendo ou por áudio 🎤\n_Ex.: batman dizendo "eu sou a noite" com BOM DIA embaixo_\n\n🎁 ${DAILY_LIMIT} por dia grátis · no site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
+  const welcome = () => `Oi! Sou o Zapfig 🤖\n\n📷 Mande foto, vídeo ou GIF\n✍️ Ou peça escrevendo ou por áudio 🎤\n_Ex.: batman dizendo "eu sou a noite" com BOM DIA embaixo_\n\n👥 Também funciono em grupo: me adicione e mande algo com a legenda *fig*\n\n🎁 ${DAILY_LIMIT} por dia grátis · no site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
   const recent = new Map() // pessoa → últimas mensagens (para a IA entender o contexto)
   const REPLY_GAP_MS = 8 * 1000
