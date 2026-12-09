@@ -1822,6 +1822,25 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   return err('Rota não encontrada.', 404)
 }
 
+const SPA_ROUTE = /^\/(|index\.html|criar|memes|galeria|como-usar|robo|grupos|privacidade|termos|pacote\/novo|lontra-quartzo-x7k2|lontra-quartzo-x7k2\.html|f\/[a-z0-9]{10}|p\/[a-z0-9]{10})\/?$/
+const STATIC_PAGES = ['', 'criar', 'memes', 'galeria', 'como-usar', 'robo', 'grupos', 'privacidade', 'termos']
+
+async function sitemap(env: Env): Promise<Response> {
+  const base = `https://${CANONICAL_HOST}`
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+  const [st, pk] = await Promise.all([
+    env.DB.prepare('SELECT id, created_at FROM stickers WHERE hidden = 0 ORDER BY created_at DESC LIMIT 20000').all<{ id: string; created_at: number }>(),
+    env.DB.prepare('SELECT id, created_at FROM packs WHERE hidden = 0 ORDER BY created_at DESC LIMIT 5000').all<{ id: string; created_at: number }>(),
+  ])
+  const urls = [
+    ...STATIC_PAGES.map((p) => `<url><loc>${base}/${p}</loc></url>`),
+    ...(pk.results ?? []).map((r) => `<url><loc>${base}/p/${r.id}</loc><lastmod>${day(r.created_at)}</lastmod></url>`),
+    ...(st.results ?? []).map((r) => `<url><loc>${base}/f/${r.id}</loc><lastmod>${day(r.created_at)}</lastmod></url>`),
+  ]
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
+  return new Response(xml, { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } })
+}
+
 export default {
   async scheduled(_ev: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(checkBot(env))
@@ -1836,7 +1855,13 @@ export default {
     }
     // service worker antigo do Monetag: 404 faz o navegador desinstalar onde ele tenha sido ativado
     if (url.pathname === '/sw.js') return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } })
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
+    if (url.pathname === '/sitemap.xml') return sitemap(env)
+    if (!url.pathname.startsWith('/api/')) {
+      const r = await env.ASSETS.fetch(req)
+      // rota desconhecida: o SPA mostra a página 404, mas o status precisa ser 404 para buscadores
+      if (r.status === 200 && (r.headers.get('content-type') || '').includes('text/html') && !SPA_ROUTE.test(url.pathname)) return new Response(r.body, { status: 404, headers: r.headers })
+      return r
+    }
     try {
       if (url.pathname.match(/^\/api\/stickers\/([^/]+)/) && !ID.test(url.pathname.split('/')[3] ?? '')) return secure(err('Figurinha não encontrada.', 404))
       if (url.pathname.match(/^\/api\/packs\/([^/]+)/) && !ID.test(url.pathname.split('/')[3] ?? '')) return secure(err('Pacote não encontrado.', 404))
