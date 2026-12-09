@@ -288,25 +288,16 @@ export default function Lq() {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 pb-2 pt-4">
-          <div>
-            <h1 className="text-2xl leading-none">Painel</h1>
-            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
-              <span className={`inline-block h-2 w-2 rounded-full ${offline || stale ? 'bg-amber-500' : 'live-dot bg-green-600'}`} />
-              {offline ? 'sem conexão · tentando de novo' : `ao vivo · atualizado há ${ago(lastOk)}`}
-            </p>
-          </div>
-          <div className="flex items-center gap-1">
-            <button className="btn-ghost h-10 w-10 p-0" aria-label="Atualizar agora" onClick={() => load(key)}>
-              <Icon d={I.refresh} className={`h-[18px] w-[18px] ${loading ? 'spin' : ''}`} />
-            </button>
-            <button className="btn-ghost h-10 w-10 p-0" aria-label="Sair" onClick={logout}>
-              <Icon d={I.out} className="h-[18px] w-[18px]" />
-            </button>
-          </div>
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-3xl items-center gap-1 py-2 pr-3">
+          <Tabs tab={tab} setTab={setTab} />
+          <button className={`btn-ghost h-10 w-10 shrink-0 p-0 ${offline || stale ? 'text-amber-600' : ''}`} aria-label={offline ? 'Sem conexão · atualizar agora' : 'Atualizar agora'} onClick={() => load(key)}>
+            <Icon d={I.refresh} className={`h-[18px] w-[18px] ${loading ? 'spin' : ''}`} />
+          </button>
+          <button className="btn-ghost h-10 w-10 shrink-0 p-0" aria-label="Sair" onClick={logout}>
+            <Icon d={I.out} className="h-[18px] w-[18px]" />
+          </button>
         </div>
-        <Tabs tab={tab} setTab={setTab} />
       </header>
 
       <main key={tab} className="mx-auto max-w-3xl space-y-4 px-4 pb-28 pt-4">
@@ -348,7 +339,7 @@ function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
     el.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduced() ? 'auto' : 'smooth' })
   }, [tab])
   return (
-    <nav className="mx-auto max-w-3xl overflow-x-auto px-4 pb-3 [scrollbar-width:none]" aria-label="Seções">
+    <nav className="min-w-0 flex-1 overflow-x-auto pl-4 pr-1 [scrollbar-width:none]" aria-label="Seções">
       <div className="relative flex w-max gap-1 rounded-full bg-surface p-1">
         <span className="absolute bottom-1 top-1 rounded-full bg-ink shadow-sm transition-all duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none" style={{ left: pill.left, width: pill.width }} aria-hidden="true" />
         {TABS.map((t) => (
