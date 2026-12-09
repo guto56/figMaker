@@ -22,6 +22,7 @@ type State = {
   payments: { user: string; plan: string; amount: number; at: number; group?: string }[]
   broadcast: { id: string; text: string; total: number } | null
   contacts: number
+  contactsAll?: number | null
   updateQueued: boolean
 }
 type Act = (body: Record<string, unknown>, ok?: string) => Promise<Record<string, unknown> | null>
@@ -506,7 +507,7 @@ function StatusTab({ st, act, ask, busy, apiKey }: { st: State; act: Act; ask: A
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat i={0} label="Pessoas hoje (privado)" value={<Num value={hb?.stats?.today?.people ?? 0} />} tone="accent" />
           <Stat i={1} label="Figurinhas feitas" value={<Num value={hb?.stats?.lastNumber ?? 0} />} />
-          <Stat i={2} label="Contatos" value={<Num value={st.contacts} />} />
+          <Stat i={2} label="Contatos" value={<Num value={st.contactsAll || st.contacts} />} />
           <Stat i={3} label="Recebido" value={<Num value={income} money />} tone="green" />
           <Stat i={4} label="Pagos ativos" value={<Num value={Object.values(st.paid).filter((v) => v > Date.now()).length} />} />
           <Stat i={5} label="Grupos pagos" value={<Num value={Object.entries(st.groups).filter(([g, v]) => v > Date.now() && st.trials?.[g] !== v).length} />} />

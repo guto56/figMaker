@@ -29,6 +29,59 @@ export function track(jid, kind = 'msg') {
   save()
 }
 
+// agenda do número do robô: contatos que o WhatsApp manda (agenda, conversas, membros de grupos)
+const AGENDA = 'data/agenda.json'
+let agenda = new Set()
+try {
+  agenda = new Set(JSON.parse(readFileSync(AGENDA, 'utf8')))
+} catch {
+  /* primeiro uso */
+}
+let agendaTimer = null
+/** Guarda ids de contatos vistos (jid, @lid ou número). Aceita strings ou objetos { id, phoneNumber, lid }. */
+export function noteContacts(list) {
+  const before = agenda.size
+  for (const c of list || []) {
+    const ids = typeof c === 'string' ? [c] : [c?.phoneNumber, c?.id, c?.lid]
+    // prefere o número real; @lid só se não houver número
+    const pn = ids.find((j) => j && /@s\.whatsapp\.net$/.test(String(j)))
+    const id = pn || ids.find((j) => j && /@(lid|s\.whatsapp\.net)$/.test(String(j)))
+    if (id) agenda.add(numberOf(id))
+  }
+  if (agenda.size !== before) {
+    clearTimeout(agendaTimer)
+    agendaTimer = setTimeout(() => writeFileSync(AGENDA, JSON.stringify([...agenda])), 5000)
+    agendaTimer.unref?.()
+  }
+}
+
+/** Total de contatos que o número do robô conhece (fala ou não fala, agenda, grupos), sem repetir. */
+export function allContactsCount(authDir, self = '') {
+  const lidToPn = lidMap(authDir)
+  const me = numberOf(self)
+  const all = new Set(contacts(authDir, self).map((c) => c.number))
+  for (const id of agenda) {
+    const pn = lidToPn[id] || id
+    if (pn && pn !== me && pn.length >= 10) all.add(pn)
+  }
+  return all.size
+}
+
+function lidMap(authDir) {
+  const out = {}
+  if (!existsSync(authDir)) return out
+  for (const f of readdirSync(authDir)) {
+    const m = f.match(/^lid-mapping-(\d+)_reverse\.json$/)
+    if (!m) continue
+    try {
+      out[m[1]] = String(JSON.parse(readFileSync(join(authDir, f), 'utf8'))).replace(/\D/g, '')
+    } catch {
+      /* arquivo corrompido: ignora */
+    }
+  }
+  return out
+}
+
 /** Lista de contatos: registro + sessões guardadas pelo Baileys (com o número real quando o WhatsApp usa @lid). */
 export function contacts(authDir, self = '') {
   const lidToPn = {}

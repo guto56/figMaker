@@ -23,7 +23,7 @@ import { createGroups, groupPitch, setGroupConfig } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
 import { OWNERS, countUse, isIgnored, markActive, usageDays, setDailyLimit, setExtraUnlimited, setIgnored, setPaid, setTestingList, todayStats } from './limits.mjs'
-import { contacts, track } from './users.mjs'
+import { allContactsCount, contacts, noteContacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
@@ -148,15 +148,28 @@ async function groupInfo() {
   groupInfoAt = Date.now()
   try {
     const all = await currentSock.groupFetchAllParticipating()
+    for (const g of Object.values(all)) noteContacts(g.participants)
     return Object.values(all).slice(0, 500).map((g) => ({ id: String(g.id).split('@')[0], name: String(g.subject || '').slice(0, 80), size: g.participants?.length || 0 }))
   } catch {
     return undefined
   }
 }
 
+let contactsAll = { at: 0, n: undefined }
+function contactsTotal() {
+  if (Date.now() - contactsAll.at > 10 * 60_000) {
+    try {
+      contactsAll = { at: Date.now(), n: allContactsCount(AUTH_DIR, botSelf) }
+    } catch {
+      contactsAll.at = Date.now()
+    }
+  }
+  return contactsAll.n
+}
+
 async function heartbeat() {
   try {
-    const stats = { lastNumber: lastNumber(), today: todayStats(), owners: OWNERS, usage: usageDays() }
+    const stats = { lastNumber: lastNumber(), today: todayStats(), owners: OWNERS, usage: usageDays(), contactsAll: contactsTotal() }
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus(), selftest: selftestResult || undefined, stats, groupInfo: await groupInfo() }) })
     if (r.ok) selftestResult = null
     const d = await r.json().catch(() => ({}))
@@ -552,6 +565,11 @@ async function start() {
     groups.onParticipants(sock, ev, me).catch((e) => console.error('grupo:', e?.message))
   })
   // quem é adicionado a um grupo recebe "create" (não "add"): é assim que o robô fica sabendo
+  // agenda do número: contatos da agenda, conversas e histórico que o WhatsApp manda
+  sock.ev.on('contacts.upsert', (list) => noteContacts(list))
+  sock.ev.on('contacts.update', (list) => noteContacts(list))
+  sock.ev.on('messaging-history.set', (h) => { noteContacts(h?.contacts); noteContacts((h?.chats || []).map((c) => c?.id)) })
+  sock.ev.on('chats.upsert', (list) => noteContacts((list || []).map((c) => c?.id)))
   sock.ev.on('groups.upsert', (list) => {
     groupInfoAt = 0
     for (const g of list || []) groups.onJoin(sock, g.id).catch((e) => console.error('grupo:', e?.message))

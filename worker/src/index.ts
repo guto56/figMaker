@@ -1578,6 +1578,7 @@ async function admin(req: Request, env: Env, url: URL) {
       payments: logs,
       broadcast: job ? { id: job.id, text: job.text, total: job.numbers?.length ?? 0 } : null,
       contacts: contacts?.list?.length ?? 0,
+      contactsAll: Number((((await stGet<{ stats?: { contactsAll?: number } }>(env, 'bot:hb'))?.stats)?.contactsAll)) || null,
       updateQueued: !!(await stGet(env, 'bot:update')),
     }, 200, noStore)
   }
