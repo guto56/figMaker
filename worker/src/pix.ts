@@ -51,12 +51,12 @@ function mpDate(ms: number) {
 const randHex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 /** Cria (ou reaproveita, se ainda vale) a cobrança Pix da pessoa. */
-export async function createPix(token: string, store: Store, user: string, plan: Plan, notifyUrl: string, groupId = '') {
+export async function createPix(token: string, store: Store, user: string, plan: Plan, notifyUrl: string, groupId = '', price?: number) {
   const who = digitsOf(user)
   if (!who || who.length < 8) throw new Error('pessoa inválida')
   const group = isGroupPlan(plan) ? groupOf(groupId) : ''
   if (isGroupPlan(plan) && !group) throw new Error('grupo inválido')
-  const p = PLANS[plan]
+  const p = { ...PLANS[plan], amount: price && price > 0 ? Math.round(price * 100) / 100 : PLANS[plan].amount }
   // mesma pessoa (ou mesmo grupo), mesmo plano, cobrança ainda aberta: devolve a mesma (não cria várias)
   const openKey = `pix:open:${group ? 'g' + group : who}:${plan}`
   const openId = await store.get<string>(openKey)

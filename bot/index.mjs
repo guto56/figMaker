@@ -19,6 +19,7 @@ import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
+import { setPrices } from './prices.mjs'
 import { createGroups, groupPitch, setGroupConfig } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
@@ -204,6 +205,7 @@ async function heartbeat() {
     if (d.config && typeof d.config === 'object') {
       if (d.config.dailyLimit !== undefined) setDailyLimit(d.config.dailyLimit)
       setGroupConfig(d.config)
+      setPrices(d.config.prices)
     }
     // painel: sair de um grupo
     if (Array.isArray(d.leave) && currentSock) for (const g of d.leave.slice(0, 10)) if (/^\d{6,30}(-\d+)?$/.test(String(g))) await currentSock.groupLeave(`${g}@g.us`).then(() => console.log('saí do grupo', g)).catch((e) => console.error('sair do grupo:', e?.message))

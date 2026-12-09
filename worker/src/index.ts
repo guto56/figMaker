@@ -727,6 +727,29 @@ async function stPut(env: Env, k: string, v: unknown, ttlSec?: number) {
   await env.DB.prepare('INSERT INTO bot_state (k, v, expires_at) VALUES (?,?,?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at')
     .bind(k, JSON.stringify(v), ttlSec ? Date.now() + ttlSec * 1000 : null).run()
 }
+/** Preços e limites atuais (painel → bot:config), com os padrões do código. */
+const PRICE_KEYS = { day: 'priceDay', week: 'priceWeek', month: 'priceMonth', group: 'priceGroup' } as const
+async function settings(env: Env) {
+  const c = (await stGet<Record<string, number>>(env, 'bot:config')) ?? {}
+  const price = (plan: keyof typeof PRICE_KEYS) => (Number(c[PRICE_KEYS[plan]]) > 0 ? Number(c[PRICE_KEYS[plan]]) : PLANS[plan].amount)
+  return {
+    dailyLimit: Number.isInteger(c.dailyLimit) ? c.dailyLimit : 2,
+    groupFree: Number.isInteger(c.groupFree) ? c.groupFree : 2,
+    groupDaily: Number.isInteger(c.groupDaily) ? c.groupDaily : 150,
+    prices: { day: price('day'), week: price('week'), month: price('month'), group: price('group') },
+  }
+}
+const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`
+/** Troca {{LIMIT}}, {{DAY}}… dos textos da IA pelos valores atuais. */
+async function fillPrompt(env: Env, text: string) {
+  const s = await settings(env)
+  return text
+    .replaceAll('{{LIMIT}}', String(s.dailyLimit))
+    .replaceAll('{{DAY}}', brl(s.prices.day))
+    .replaceAll('{{WEEK}}', brl(s.prices.week))
+    .replaceAll('{{MONTH}}', brl(s.prices.month))
+    .replaceAll('{{GROUP}}', brl(s.prices.group))
+}
 async function stDel(env: Env, k: string) {
   await env.DB.prepare('DELETE FROM bot_state WHERE k = ?').bind(k).run()
 }
@@ -852,11 +875,11 @@ Como funciona no robô:
 - Etapas (por enquetes, é só tocar numa opção): 1) Fundo da foto (só foto): manter ou tirar o fundo; 2) Texto: sem texto, embaixo, em cima, ou em cima e embaixo; 3) Som: som do vídeo (se o vídeo tiver som), outro áudio (gravar segurando o microfone ou mandar um vídeo), som de meme (lista ou busca por nome), ou sem som. Antes de gerar, o robô manda uma prévia do som.
 - Em qualquer etapa dá para tocar em "⬅️ Voltar" ou digitar "voltar"; "cancelar" para parar.
 - Som: até 10 segundos. Arquivo até 25 MB. Vídeo usa os primeiros 10 segundos.
-- Limite: 2 figurinhas por dia pelo robô no privado. No site https://zapfig.site é ilimitado e grátis, sem cadastro; e dá para receber no WhatsApp.
-- Sem limite pelo robô: mande "pix" (1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90).
-- Robô no grupo: R$ 9,90 por 30 dias, todos do grupo sem limite; quem quer manda "grupo" aqui no privado para ver como adicionar. No grupo: mídia com a legenda "fig" vira figurinha; "pagar" no grupo gera o Pix.
+- Limite: {{LIMIT}} figurinhas por dia pelo robô no privado. No site https://zapfig.site é ilimitado e grátis, sem cadastro; e dá para receber no WhatsApp.
+- Sem limite pelo robô: mande "pix" (1 dia {{DAY}}, 7 dias {{WEEK}}, 30 dias {{MONTH}}).
+- Robô no grupo: {{GROUP}} por 30 dias, todos do grupo sem limite; quem quer manda "grupo" aqui no privado para ver como adicionar. No grupo: mídia com a legenda "fig" vira figurinha; "pagar" no grupo gera o Pix.
 - Para guardar: tocar e segurar na figurinha → Favoritar. Para ouvir o som: tocar nela.
-- Memes com IA no robô: escrever "meme" e a situação (ex.: "meme quando o pix cai") → a IA sugere 3 memes famosos com texto; escrever o que procura (ex.: "gato dançando", "faustão errou") → o robô busca vídeos com som e imagens e mostra opções. O robô não desenha imagens. Depois segue para o som. Conta nas 3 do dia.
+- Memes com IA no robô: escrever "meme" e a situação (ex.: "meme quando o pix cai") → a IA sugere 3 memes famosos com texto; escrever o que procura (ex.: "gato dançando", "faustão errou") → o robô busca vídeos com som e imagens e mostra opções. O robô não desenha imagens. Depois segue para o som. Conta no limite do dia.
 - No site, a página https://zapfig.site/memes tem: criar meme com IA, memes famosos e gerar imagem. Não existe mais galeria.
 - Grátis, não precisa baixar app.
 - Figurinha fica com fundo transparente quando escolhe tirar o fundo; mantendo a foto, a imagem inteira vira a figurinha.
@@ -1202,8 +1225,8 @@ AJUDA / PROBLEMAS (use "answer" e ajude de verdade, sem mostrar menu):
 - "a figurinha não funciona/não aparece em outras conversas", "como uso em outro chat", "sumiu": toque e segure na figurinha → *Favoritar* ⭐. Depois, em qualquer conversa, toque no ícone de figurinha 🙂 ao lado do campo de texto → aba ⭐ Favoritas.
 - "não tem som", "o som não toca": toque na figurinha para tocar; o som só funciona no WhatsApp atualizado (de quem manda e de quem recebe). Se acabou de chegar e não toca, favorite e tente de novo.
 - "figurinha veio parada/sem mexer": só vídeo e GIF viram figurinha animada.
-- "acabou o limite": são 2 por dia no robô; no site https://zapfig.site é à vontade.
-- Perguntas sobre colocar o robô em grupo: explique o plano de grupo (R$ 9,90 por 30 dias, todos sem limite) e diga para mandar "grupo" aqui para ver o passo a passo.
+- "acabou o limite": são {{LIMIT}} por dia no robô; no site https://zapfig.site é à vontade.
+- Perguntas sobre colocar o robô em grupo: explique o plano de grupo ({{GROUP}} por 30 dias, todos sem limite) e diga para mandar "grupo" aqui para ver o passo a passo.
 - Reclamação genérica ("não é isso", "não funciona", "deu erro"): pergunte em 1 frase o que aconteceu, sem mostrar o menu.
 
 PARA QUEM TEM DIFICULDADE (muito importante, fale simples como para alguém que não entende de tecnologia):
@@ -1323,7 +1346,8 @@ async function botAgent(req: Request, env: Env) {
   if (used >= Number(env.AI_DAILY_LIMIT || 3000)) return err('Limite diário da IA.', 429)
   await stPut(env, `ai:${day}`, used + 1, 3 * 86400)
   try {
-    const call = () => openrouter(env, AGENT_SYSTEM, `[Contexto: ${String(body.context ?? 'sem conversa').slice(0, 600)}]\n<mensagem>\n${text}\n</mensagem>`, 300, model)
+    const sys = await fillPrompt(env, AGENT_SYSTEM)
+    const call = () => openrouter(env, sys, `[Contexto: ${String(body.context ?? 'sem conversa').slice(0, 600)}]\n<mensagem>\n${text}\n</mensagem>`, 300, model)
     const out = await call().catch(() => call())
     const str = (v: unknown, n: number) => String(v ?? '').replace(/https?:\/\/\S+|www\.\S+|@\d+/gi, '').replace(/\s+/g, ' ').trim().slice(0, n)
     const actions = (Array.isArray(out.actions) ? out.actions : [])
@@ -1374,7 +1398,7 @@ async function botAi(req: Request, env: Env) {
       max_tokens: AI_TOKENS(220),
       temperature: 0.3,
       messages: [
-        { role: 'system', content: AI_SYSTEM },
+        { role: 'system', content: await fillPrompt(env, AI_SYSTEM) },
         { role: 'user', content: `[Etapa atual: ${stage}]\n<mensagem>\n${text}\n</mensagem>` },
       ],
     }),
@@ -1485,7 +1509,7 @@ async function heartbeat(req: Request, env: Env) {
   const leave = await stGet<string[]>(env, 'bot:leave')
   if (leave) await stDel(env, 'bot:leave')
   const trials = (await stGet<Record<string, number>>(env, 'bot:trials')) ?? {}
-  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups, trials, testing, config, leave: leave ?? [] })
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups, trials, testing, config: { ...config, prices: (await settings(env)).prices }, leave: leave ?? [] })
 }
 
 /* ---------------- Pix (Mercado Pago) ---------------- */
@@ -1522,7 +1546,8 @@ async function botPix(req: Request, env: Env, url: URL) {
   const plan = String(body.plan) as Plan
   if (!(plan in PLANS)) return err('Plano inválido.')
   try {
-    const rec = await createPix(env.MP_ACCESS_TOKEN, pixStore(env), String(body.user ?? ''), plan, `${url.origin}/api/pix/webhook`, String(body.group ?? ''))
+    const price = plan in PRICE_KEYS ? (await settings(env)).prices[plan as keyof typeof PRICE_KEYS] : undefined
+    const rec = await createPix(env.MP_ACCESS_TOKEN, pixStore(env), String(body.user ?? ''), plan, `${url.origin}/api/pix/webhook`, String(body.group ?? ''), price)
     return json({ id: rec.id, qr: (rec as { qr?: string }).qr, qrBase64: (rec as { qrBase64?: string }).qrBase64, amount: rec.amount, plan, label: PLANS[plan].label, expiresAt: rec.expiresAt }, 201, { 'cache-control': 'no-store' })
   } catch (e) {
     console.error('pix', (e as Error).message)
@@ -1573,6 +1598,7 @@ async function admin(req: Request, env: Env, url: URL) {
       ignored: (await stGet<string[]>(env, 'bot:ignored')) ?? [],
       testing: (await stGet<string[]>(env, 'bot:testing')) ?? [],
       config: (await stGet<Record<string, number>>(env, 'bot:config')) ?? {},
+      settings: await settings(env),
       paid: (await store.get<Record<string, number>>('bot:paid')) ?? {},
       groups: await groupList(store),
       trials: (await stGet<Record<string, number>>(env, 'bot:trials')) ?? {},
@@ -1634,6 +1660,13 @@ async function admin(req: Request, env: Env, url: URL) {
       for (const [k, max] of [['dailyLimit', 50], ['groupFree', 50], ['groupDaily', 2000]] as const) {
         const v = Number(b[k])
         if (b[k] !== undefined && b[k] !== '' && Number.isInteger(v) && v >= 0 && v <= max) cur[k] = v
+      }
+      // preços em reais (aceita "4,90"): de R$ 0,10 a R$ 999
+      for (const k of Object.values(PRICE_KEYS)) {
+        if (b[k] === undefined || b[k] === '') continue
+        const v = Math.round(Number(String(b[k]).replace(',', '.')) * 100) / 100
+        if (!(v >= 0.1 && v <= 999)) return err('Preço inválido (de R$ 0,10 a R$ 999).')
+        cur[k] = v
       }
       await stPut(env, 'bot:config', cur)
       return json({ ok: true, config: cur })
@@ -1775,6 +1808,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/ai/meme' && method === 'POST') return await aiMeme(req, env)
   if (p === '/api/ai/image' && method === 'POST') return await aiImage(req, env)
   if (p === '/api/ai/search' && method === 'POST') return await imageSearch(req, env)
+  if (p === '/api/prices') return json(await settings(env), 200, { 'cache-control': 'public, max-age=60' })
   if (p === '/api/send/config') return json({ enabled: !!(waNumber(env) && env.BOT_TOKEN), number: waNumber(env) || null }, 200, { 'cache-control': 'public, max-age=60' })
   if (p === '/api/send' && method === 'POST') return await createSend(req, env)
   const b = p.match(/^\/api\/bot\/send\/([^/]+)(?:\/(webp|ogg|done))?$/)

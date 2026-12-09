@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { botChatLink } from '../lib/api'
 import { WhatsAppIcon } from './ReceiveWhatsApp'
+import { useSettings } from '../lib/settings'
 
 /** Convite para criar a figurinha conversando com o robô no WhatsApp. */
 export function BotCta({ compact = false }: { compact?: boolean }) {
+  const s = useSettings()
   const [link, setLink] = useState<string | null>(null)
   useEffect(() => {
     botChatLink().then(setLink)
@@ -21,7 +23,7 @@ export function BotCta({ compact = false }: { compact?: boolean }) {
       <div>
         <h2 id="bot-cta" className="text-2xl md:text-3xl">Ou faça direto no WhatsApp</h2>
         <p className="mt-2 max-w-xl text-[#2c4a3a]">
-          Mande uma foto, vídeo ou GIF para o robô do Zapfig. Ele pergunta se você quer texto e som, você escolhe tocando nas opções, e a figurinha chega pronta. São 2 por dia. Também funciona no seu grupo.
+          Mande uma foto, vídeo ou GIF para o robô do Zapfig. Ele pergunta se você quer texto e som, você escolhe tocando nas opções, e a figurinha chega pronta. São {s.dailyLimit} por dia. Também funciona no seu grupo.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

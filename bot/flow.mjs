@@ -5,6 +5,7 @@
 import { downloadMediaMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
 import sharp from 'sharp'
 import { DAILY_LIMIT, consume, paidUntil, remaining, setPaid } from './limits.mjs'
+import { PRICES, brl } from './prices.mjs'
 import { cutoutAvailable, removeBackground } from './cutout.mjs'
 import { tiktokDownload } from './tiktok.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toSpeechMp3, toStickerAudio, uniqueOgg } from './maker.mjs'
@@ -59,12 +60,14 @@ const OPT = {
   useNewSound: '🔊 Só o som dela',
   keepOld: '↩️ Continuar a anterior',
   paySite: '🌐 Continuar no site (grátis)',
-  payDay: '⚡ 1 dia sem limite · R$ 0,99',
-  payWeek: '📅 7 dias sem limite · R$ 2,49',
-  payMonth: '🗓️ 30 dias sem limite · R$ 4,90',
-  payGroup: '👥 Para o grupo todo · R$ 9,90/mês',
+  // preços vêm do painel (atualizam sem reiniciar)
+  get payDay() { return `⚡ 1 dia sem limite · ${brl(PRICES.day)}` },
+  get payWeek() { return `📅 7 dias sem limite · ${brl(PRICES.week)}` },
+  get payMonth() { return `🗓️ 30 dias sem limite · ${brl(PRICES.month)}` },
+  get payGroup() { return `👥 Para o grupo todo · ${brl(PRICES.group)}/mês` },
 }
-const PAY_PLAN = { [OPT.payDay]: 'day', [OPT.payWeek]: 'week', [OPT.payMonth]: 'month' }
+// pelo começo da opção (uma enquete antiga, com o preço de antes, também vale)
+const PAY_PLAN = (a) => (/^⚡ 1 dia/.test(a) ? 'day' : /^📅 7 dias/.test(a) ? 'week' : /^🗓️ 30 dias/.test(a) ? 'month' : undefined)
 const PAID_WORDS = /\b(paguei|pago|ja paguei|já paguei|fiz o pix|fiz pix|mandei o pix|transferi|comprovante|caiu|pagamento)\b/i
 const PAY_WORDS = /^(pix|pagar|ilimitado|sem limite|liberar|assinar|quero mais|mais figurinhas?)$/
 
@@ -502,7 +505,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
           `✅ *Pronto!*${numbered ? ` *#${num}*` : ''}\n` +
           `⭐ Guardar: toque e segure → *Favoritar*${s.audio ? '\n🔊 Ouvir: toque nela' : ''}` +
           (numbered ? `\n🔁 Sumiu ou sem som? Mande *#${num}*` : '') + '\n\n' +
-          (left === Infinity ? '📷 Outra? É só mandar.' : left > 0 ? `📷 Outra? É só mandar (faltam ${left} hoje).` : `🎁 Acabaram as ${DAILY_LIMIT} grátis de hoje.${pix ? '\n⚡ Mais agora: mande *pix* (R$ 0,99) ou use o site: ' + SITE : '\nNo site é à vontade: ' + SITE}`) +
+          (left === Infinity ? '📷 Outra? É só mandar.' : left > 0 ? `📷 Outra? É só mandar (faltam ${left} hoje).` : `🎁 Acabaram as ${DAILY_LIMIT} grátis de hoje.${pix ? `\n⚡ Mais agora: mande *pix* (${brl(PRICES.day)}) ou use o site: ` + SITE : '\nNo site é à vontade: ' + SITE}`) +
           '\n\n_feito por Augusto Luiz_')
       } catch (e) {
         log.error?.('falha ao gerar', e?.message)
@@ -1640,8 +1643,8 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         if (!a) return
         end(s)
         if (a === OPT.paySite) return say(sock, jid, `🌐 No site é grátis e sem limite: ${SITE}/criar\nA figurinha chega aqui no WhatsApp.`)
-        if (a === OPT.payGroup) return say(sock, jid, groupPitch(String(sock.user?.id || '').split(':')[0].split('@')[0]))
-        const plan = PAY_PLAN[a]
+        if (/^👥 Para o grupo/.test(a)) return say(sock, jid, groupPitch(String(sock.user?.id || '').split(':')[0].split('@')[0]))
+        const plan = PAY_PLAN(a)
         if (plan) return startPix(sock, s.user, jid, plan, s.resumeMedia)
         return
       }

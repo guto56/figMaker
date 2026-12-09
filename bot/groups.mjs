@@ -9,8 +9,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { isOwner, isTesting, isUnlimited } from './limits.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio } from './maker.mjs'
+import { PRICES, brl } from './prices.mjs'
 
-export const GROUP_PRICE = 'R$ 9,90'
+// preço vem do painel (PRICES.group), atualiza sem reiniciar
+const groupPrice = () => brl(PRICES.group)
 export let GROUP_FREE = Number(process.env.GROUP_FREE || 2) // grátis por pessoa por dia em grupo sem plano (separado do privado)
 let GROUP_DAILY = Number(process.env.GROUP_DAILY || 150) // teto por grupo por dia (uso justo)
 /** Ajustes do painel: grátis por pessoa no grupo e teto do grupo pago. */
@@ -27,7 +29,7 @@ const FILE = 'data/grupos.json'
 /** Explicação para quem pergunta no privado. */
 export const groupPitch = (botNumber) =>
   `👥 *Zapfig no seu grupo*\n` +
-  `Todos fazem figurinha *sem limite*: *${GROUP_PRICE} por 30 dias* (Pix).\n\n` +
+  `Todos fazem figurinha *sem limite*: *${groupPrice()} por 30 dias* (Pix).\n\n` +
   `1️⃣ Salve este número${botNumber ? ` (+${botNumber})` : ''}\n` +
   `2️⃣ No grupo: *Adicionar membro* → Zapfig\n` +
   `3️⃣ Lá, mande *pagar*\n\n` +
@@ -38,9 +40,9 @@ const USAGE =
   `↩️ Ou responda uma mídia com *fig*\n` +
   `✍️ *fig bom dia* coloca texto · vídeo vai com som`
 
-const HELP =
+const help = () =>
   `🤖 *Zapfig no grupo*\n${USAGE}\n\n` +
-  `🔇 *fig sem som* · 📅 *fig plano* · 💠 *pagar* (${GROUP_PRICE}/30 dias)`
+  `🔇 *fig sem som* · 📅 *fig plano* · 💠 *pagar* (${groupPrice()}/30 dias)`
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const gidOf = (jid) => String(jid || '').split('@')[0]
@@ -255,7 +257,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
           `Pra continuar agora:\n` +
           (botNumber ? `📲 No privado: wa.me/${botNumber}\n` : '') +
           `🌐 No site: zapfig.site\n\n` +
-          `👥 Grupo todo sem limite: mande *pagar* (${GROUP_PRICE}/mês)`,
+          `👥 Grupo todo sem limite: mande *pagar* (${groupPrice()}/mês)`,
         mentions: [tag],
       }, m)
     }
@@ -302,7 +304,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       if (isPaid(gid)) return say(sock, gid, `✅ Liberado até *${brDate(groupUntil(gid))}*. Para somar 30 dias: *pagar*`, m)
       roll()
       const left = Math.max(0, GROUP_FREE - (st.person[personKey(gid, sender)] || 0))
-      return say(sock, gid, `📅 Sem plano: cada pessoa faz ${GROUP_FREE} por dia (você ainda tem ${left}).\n💠 Todos sem limite: *${GROUP_PRICE} por 30 dias*. Mande *pagar*.`, m)
+      return say(sock, gid, `📅 Sem plano: cada pessoa faz ${GROUP_FREE} por dia (você ainda tem ${left}).\n💠 Todos sem limite: *${groupPrice()} por 30 dias*. Mande *pagar*.`, m)
     }
     if (owner) {
       const g = (called ? cmd : '').match(/^(?:liberar|ativar) (?:grupo )?(\d{1,3})(?: dias?)?$/)
@@ -316,7 +318,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       }
     }
     if (!called) return // conversa normal do grupo: o robô fica quieto
-    if (HELPW.test(cmd)) return say(sock, gid, HELP, m)
+    if (HELPW.test(cmd)) return say(sock, gid, help(), m)
 
     // a mídia é a própria mensagem ou a que foi respondida
     let src = null
@@ -385,7 +387,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     if (trial) return say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}`)
     const status = isPaid(gid)
         ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
-        : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${GROUP_PRICE}/30 dias* (mande *pagar*)`
+        : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${groupPrice()}/30 dias* (mande *pagar*)`
     await say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n${status}`)
   }
 
@@ -402,11 +404,11 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
         st.reminded[g] = today()
         save()
         const days = Math.ceil(left / DAY)
-        await say(sock, gid, `⏳ O plano do grupo vence ${days <= 1 ? '*amanhã*' : `em *${days} dias*`} (${brDate(until)}).\n💠 Para renovar: *pagar* (${GROUP_PRICE}, soma 30 dias)`)
+        await say(sock, gid, `⏳ O plano do grupo vence ${days <= 1 ? '*amanhã*' : `em *${days} dias*`} (${brDate(until)}).\n💠 Para renovar: *pagar* (${groupPrice()}, soma 30 dias)`)
       } else if (left <= 0 && left > -2 * DAY && st.expired[g] !== until) {
         st.expired[g] = until
         save()
-        await say(sock, gid, `⏰ O plano do grupo venceu.\n💠 Para voltar: *pagar* (${GROUP_PRICE}/30 dias)`)
+        await say(sock, gid, `⏰ O plano do grupo venceu.\n💠 Para voltar: *pagar* (${groupPrice()}/30 dias)`)
       }
     }
   }

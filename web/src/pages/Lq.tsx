@@ -14,6 +14,7 @@ type State = {
   ignored: string[]
   testing: string[]
   config: { dailyLimit?: number; groupFree?: number; groupDaily?: number }
+  settings?: { prices: { day: number; week: number; month: number; group: number } }
   paid: Record<string, number>
   groups: Record<string, number>
   trials?: Record<string, number>
@@ -877,16 +878,59 @@ function ConfigTab({ st, act, busy }: { st: State; act: Act; busy: boolean }) {
     </div>
   )
   return (
+    <>
     <Card i={0} title="Limites">
       <div className="divide-y divide-line">
         {stepper('dailyLimit', 'Grátis no privado', 'Por pessoa, por dia.', 50)}
         {stepper('groupFree', 'Grátis no grupo', 'Por pessoa, por dia, em grupo sem plano.', 50)}
         {stepper('groupDaily', 'Teto do grupo pago', 'Figurinhas por dia, por grupo.', 2000, 10)}
       </div>
-      <p className="mt-2 text-xs text-muted">As páginas do site continuam dizendo "2 por dia".</p>
+      <p className="mt-2 text-xs text-muted">Vale no robô em até 1 minuto e nos textos do site na hora.</p>
       <div className="mt-4 flex gap-2">
         <button className="btn-main" disabled={busy || !dirty} onClick={() => act({ op: 'config.set', ...c }, 'Salvo. Vale em até 1 minuto.')}>Salvar</button>
         {dirty && <button className="btn-ghost fade-in" onClick={() => setC(init)}>Desfazer</button>}
+      </div>
+    </Card>
+    <PricesCard st={st} act={act} busy={busy} />
+    </>
+  )
+}
+
+/* ---------- preços (robô, site e IA usam estes) ---------- */
+const PRICE_FIELDS = [
+  ['priceDay', 'day', '1 dia sem limite', 'Privado'],
+  ['priceWeek', 'week', '7 dias sem limite', 'Privado'],
+  ['priceMonth', 'month', '30 dias sem limite', 'Privado'],
+  ['priceGroup', 'group', 'Grupo, 30 dias', 'Todos do grupo sem limite'],
+] as const
+const money = (v: number) => v.toFixed(2).replace('.', ',')
+function PricesCard({ st, act, busy }: { st: State; act: Act; busy: boolean }) {
+  const cur = st.settings?.prices ?? { day: 0.99, week: 2.49, month: 4.9, group: 9.9 }
+  const init = Object.fromEntries(PRICE_FIELDS.map(([, k]) => [k, money(cur[k])])) as Record<(typeof PRICE_FIELDS)[number][1], string>
+  const [v, setV] = useState(init)
+  const valid = (x: string) => /^\d{1,3}([,.]\d{1,2})?$/.test(x.trim()) && Number(x.replace(',', '.')) >= 0.1
+  const dirty = PRICE_FIELDS.some(([, k]) => v[k] !== init[k])
+  const ok = PRICE_FIELDS.every(([, k]) => valid(v[k]))
+  return (
+    <Card i={1} title="Preços">
+      <div className="divide-y divide-line">
+        {PRICE_FIELDS.map(([, k, label, hint]) => (
+          <label key={k} className="flex items-center justify-between gap-3 py-3">
+            <span>
+              <span className="block font-medium">{label}</span>
+              <span className="text-sm text-muted">{hint}</span>
+            </span>
+            <span className={`flex items-center gap-1 rounded-full bg-surface px-3 ring-1 ${valid(v[k]) ? 'ring-transparent' : 'ring-red-500'}`}>
+              <span className="text-muted">R$</span>
+              <input inputMode="decimal" className="h-11 w-20 bg-transparent text-right text-lg tabular-nums outline-none" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} aria-label={`Preço: ${label}`} />
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-muted">Pix novo já sai com o valor novo. Quem já tem um Pix aberto paga o valor antigo.</p>
+      <div className="mt-4 flex gap-2">
+        <button className="btn-main" disabled={busy || !dirty || !ok} onClick={() => act({ op: 'config.set', ...Object.fromEntries(PRICE_FIELDS.map(([f, k]) => [f, v[k].trim().replace(',', '.')])) }, 'Preços salvos.')}>Salvar preços</button>
+        {dirty && <button className="btn-ghost fade-in" onClick={() => setV(init)}>Desfazer</button>}
       </div>
     </Card>
   )

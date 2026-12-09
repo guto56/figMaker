@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { WhatsAppIcon } from '../components/ReceiveWhatsApp'
 import { SoundIcon } from '../components/StickerTile'
 import { botInfo } from '../lib/api'
+import { useFill } from '../lib/settings'
 
 const pretty = (n: string) => (n.length === 13 ? `+${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4, 9)}-${n.slice(9)}` : n.length === 12 ? `+${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4, 8)}-${n.slice(8)}` : `+${n}`)
 
@@ -60,14 +61,15 @@ const commands: Array<[string, string]> = [
 
 const faqs: Array<[string, string]> = [
   ['Quem paga?', 'Qualquer pessoa do grupo. Ela manda "pagar", o Pix aparece no grupo e, quando o Mercado Pago confirma, o robô libera todo mundo. Pagar de novo soma mais 30 dias.'],
-  ['Dá para usar sem pagar?', 'Dá. Sem plano, cada pessoa do grupo faz 2 figurinhas por dia (separado das do privado). Quando acabarem, o robô avisa e a pessoa pode continuar no privado ou no site.'],
+  ['Dá para usar sem pagar?', 'Dá. Sem plano, cada pessoa do grupo faz {GFREE} figurinhas por dia (separado das do privado). Quando acabarem, o robô avisa e a pessoa pode continuar no privado ou no site.'],
   ['O robô fica respondendo todo mundo?', 'Não. Ele só fala quando alguém chama com "fig", menciona o robô ou manda "pagar". O resto da conversa ele ignora e não guarda.'],
-  ['Tem algum limite?', 'É sem limite para uso normal. Para o robô continuar rápido para todos, cada grupo pode fazer até 150 figurinhas por dia.'],
+  ['Tem algum limite?', 'É sem limite para uso normal. Para o robô continuar rápido para todos, cada grupo pode fazer até {GDAILY} figurinhas por dia.'],
   ['E quando vencer?', 'O robô avisa no grupo 3 dias antes e no dia que vence. É só mandar "pagar" de novo.'],
   ['Como coloco o robô no grupo?', 'Salve o número do Zapfig nos contatos e, no grupo, toque em Dados do grupo → Adicionar membro. Se o grupo só deixa admins adicionarem, peça para um admin.'],
 ]
 
 export default function Groups() {
+  const fl = useFill()
   const [info, setInfo] = useState<{ number: string | null; link: string | null }>({ number: null, link: null })
   const [shown, setShown] = useState(1)
   useEffect(() => {
@@ -95,13 +97,13 @@ export default function Groups() {
           <div className="mt-8 grid max-w-xl gap-5 rounded-xl2 bg-[#e7f3ec] p-6 ring-1 ring-[#b9dcc8]">
             <p>
               <span className="block text-3xl tracking-[-0.03em] text-[#17603c]">Plano do grupo</span>
-              <span className="text-[#2c4a3a]">30 dias por Pix, para o grupo todo. O valor aparece no robô.</span>
+              <span className="text-[#2c4a3a]">{fl('{GROUP} por 30 dias, por Pix, para o grupo todo.')}</span>
             </p>
             <ul className="grid gap-2 text-[#2c4a3a]">
               <li>✅ Todos do grupo sem limite</li>
               <li>✅ Qualquer um paga por Pix, no próprio grupo</li>
               <li>✅ Vídeo vira figurinha animada com som</li>
-              <li>🎁 Sem plano, cada pessoa faz 2 por dia no grupo</li>
+              <li>🎁 Sem plano, cada pessoa faz {fl('{GFREE}')} por dia no grupo</li>
             </ul>
             {groupLink ? (
               <div className="flex flex-wrap gap-3">
@@ -166,7 +168,7 @@ export default function Groups() {
                 {q}
                 <span className="text-muted transition group-open:rotate-45" aria-hidden="true">+</span>
               </summary>
-              <p className="fade-in mt-3 max-w-2xl text-muted">{a}</p>
+              <p className="fade-in mt-3 max-w-2xl text-muted">{fl(a)}</p>
             </details>
           ))}
         </div>

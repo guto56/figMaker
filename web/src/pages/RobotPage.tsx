@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { WhatsAppIcon } from '../components/ReceiveWhatsApp'
 import { SoundIcon } from '../components/StickerTile'
 import { botInfo } from '../lib/api'
+import { useFill } from '../lib/settings'
 
 const pretty = (n: string) => (n.length === 13 ? `+${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4, 9)}-${n.slice(9)}` : `+${n}`)
 
@@ -60,6 +61,7 @@ function ChatBubble({ b, i }: { b: Bubble; i: number }) {
 }
 
 export default function RobotPage() {
+  const fl = useFill()
   const [info, setInfo] = useState<{ number: string | null; link: string | null }>({ number: null, link: null })
   const [replay, setReplay] = useState(0)
   const [shown, setShown] = useState(1)
@@ -110,12 +112,12 @@ export default function RobotPage() {
               ['Foto, vídeo e GIF', 'Vídeo e GIF viram figurinha animada.'],
               ['Busca memes e vídeos', 'Escreva o que procura (ex.: jacaré dançando) e escolha entre as opções.'],
               ['Figurinha numerada', 'Cada uma vem com um número. Sumiu o som? Mande o número (ex.: #230) e ela chega de novo.'],
-              ['2 por dia, grátis', 'Quer mais? Pix a partir de R$ 0,99 por um dia sem limite. Pelo site é à vontade.'],
-              ['No seu grupo', 'Coloque o robô no grupo: cada pessoa faz 2 por dia, ou todos sem limite com o plano do grupo. Veja em zapfig.site/grupos.'],
+              ['{LIMIT} por dia, grátis', 'Quer mais? Pix a partir de {DAY} por um dia sem limite. Pelo site é à vontade.'],
+              ['No seu grupo', 'Coloque o robô no grupo: cada pessoa faz {GFREE} por dia, ou todos sem limite com o plano do grupo ({GROUP} por 30 dias). Veja em zapfig.site/grupos.'],
             ].map(([t, d]) => (
               <li key={t} className="panel p-4">
-                <p className="font-medium">{t}</p>
-                <p className="mt-1 text-sm text-muted">{d}</p>
+                <p className="font-medium">{fl(t)}</p>
+                <p className="mt-1 text-sm text-muted">{fl(d)}</p>
               </li>
             ))}
           </ul>
@@ -143,18 +145,18 @@ export default function RobotPage() {
         <div className="mt-6 grid gap-3">
           {[
             ['Preciso digitar alguma coisa?', 'Quase nada. As perguntas vêm como enquete: é só tocar na opção. Se preferir, responda com o número da opção.'],
-            ['Por que só 2 por dia?', 'Para o robô continuar grátis e rápido para todo mundo. Quem quiser mais no mesmo dia pode mandar "pix" para o robô: 1 dia sem limite por R$ 0,99, 7 dias por R$ 2,49 ou 30 dias por R$ 4,90. Pelo site você cria e recebe no WhatsApp sem limite.'],
+            ['Por que só {LIMIT} por dia?', 'Para o robô continuar grátis e rápido para todo mundo. Quem quiser mais no mesmo dia pode mandar "pix" para o robô: 1 dia sem limite por {DAY}, 7 dias por {WEEK} ou 30 dias por {MONTH}. Pelo site você cria e recebe no WhatsApp sem limite.'],
             ['O som da prévia ficou mais rápido que o da figurinha.', 'A prévia chega como mensagem de voz, e o WhatsApp toca na velocidade que você usou por último (1x, 1,5x ou 2x). Toque no botão de velocidade para voltar a 1x.'],
-            ['Dá para colocar o robô num grupo?', 'Dá: mande foto ou vídeo com a legenda "fig" no grupo. Cada pessoa faz 2 por dia no grupo; com o plano do grupo, todo mundo faz sem limite. Veja como em zapfig.site/grupos.'],
+            ['Dá para colocar o robô num grupo?', 'Dá: mande foto ou vídeo com a legenda "fig" no grupo. Cada pessoa faz {GFREE} por dia no grupo; com o plano do grupo ({GROUP} por 30 dias), todo mundo faz sem limite. Veja como em zapfig.site/grupos.'],
             ['Errei uma escolha. Como recomeço?', 'Mande "cancelar" ou simplesmente mande outra foto ou vídeo.'],
             ['O robô guarda minhas fotos?', 'A foto, o vídeo e o áudio que você manda são usados só para fazer a figurinha. A figurinha pronta fica guardada por 60 dias para você pedir de novo pelo número dela; depois é apagada.'],
           ].map(([q, a]) => (
             <details key={q} className="panel group p-5">
               <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-4 text-lg">
-                {q}
+                {fl(q)}
                 <span className="text-muted transition group-open:rotate-45" aria-hidden="true">+</span>
               </summary>
-              <p className="fade-in mt-3 max-w-2xl text-muted">{a}</p>
+              <p className="fade-in mt-3 max-w-2xl text-muted">{fl(a)}</p>
             </details>
           ))}
         </div>
