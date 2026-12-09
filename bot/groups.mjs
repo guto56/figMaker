@@ -353,9 +353,9 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
         log.log?.(`grupo ${gid}: 1º dia grátis`)
       }
     }
-    const status = trial
-      ? `🎁 *Hoje é grátis pra todo mundo, sem limite!*\nA partir de amanhã: cada pessoa faz ${GROUP_FREE} por dia · grupo todo sem limite: *pagar* (${GROUP_PRICE}/mês)`
-      : isPaid(gid)
+    // dia grátis: sem aviso; depois, quem bater o limite recebe a mensagem de sempre
+    if (trial) return say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}`)
+    const status = isPaid(gid)
         ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
         : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${GROUP_PRICE}/30 dias* (mande *pagar*)`
     await say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n${status}`)
@@ -369,14 +369,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       const gid = `${g}@g.us`
       const left = until - now
       // dia grátis: sem lembrete de vencimento; no fim, avisa como fica
-      if (st.trial[g] && st.trial[g] === until) {
-        if (left <= 0 && left > -2 * DAY && st.expired[g] !== until) {
-          st.expired[g] = until
-          save()
-          await say(sock, gid, `🎁 O dia grátis acabou!\nAgora cada pessoa faz ${GROUP_FREE} por dia.\n👥 Grupo todo sem limite: mande *pagar* (${GROUP_PRICE}/mês)`)
-        }
-        continue
-      }
+      if (st.trial[g] && st.trial[g] === until) continue // dia grátis: sem lembrete nem aviso de fim
       if (left > 0 && left <= 3 * DAY && st.reminded[g] !== today()) {
         st.reminded[g] = today()
         save()
