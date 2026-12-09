@@ -6,3 +6,5 @@ dumps/
 data/
 models/*.onnx
 bin/
+.deps-next/
+.deps-old/

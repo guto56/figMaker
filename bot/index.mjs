@@ -15,7 +15,7 @@ import {
 import { randomBytes } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
@@ -88,6 +88,24 @@ try { VERSION = git('rev-parse', '--short=7', 'HEAD') } catch { /* sem git */ }
 let updateError = ''
 let updating = false
 
+/** Instala as dependências numa pasta à parte, confere que abrem e só então troca (o robô nunca fica sem node_modules). */
+function installDeps() {
+  const bot = join(REPO, 'bot')
+  const next = join(bot, '.deps-next')
+  rmSync(next, { recursive: true, force: true })
+  mkdirSync(next)
+  for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(bot, f), join(next, f))
+  execFileSync('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: next, stdio: 'ignore', timeout: 600_000 })
+  // as peças principais precisam abrir com o Node deste servidor
+  execFileSync(process.execPath, ['--input-type=module', '-e', "await import('sharp').then((s) => s.default({ create: { width: 2, height: 2, channels: 3, background: '#fff' } }).png().toBuffer()); await import('@whiskeysockets/baileys')"], { cwd: next, stdio: 'ignore', timeout: 120_000 })
+  const old = join(bot, '.deps-old')
+  rmSync(old, { recursive: true, force: true })
+  if (existsSync(join(bot, 'node_modules'))) renameSync(join(bot, 'node_modules'), old)
+  renameSync(join(next, 'node_modules'), join(bot, 'node_modules'))
+  rmSync(old, { recursive: true, force: true })
+  rmSync(next, { recursive: true, force: true })
+}
+
 function selfUpdate() {
   if (updating) return
   updating = true
@@ -101,7 +119,13 @@ function selfUpdate() {
     }
     git('checkout', '-q', '-f', 'FETCH_HEAD')
     if (git('hash-object', 'bot/package-lock.json') !== lockBefore) {
-      execFileSync('npm', ['ci', '--omit=dev'], { cwd: join(REPO, 'bot'), stdio: 'ignore', timeout: 600_000 })
+      try {
+        installDeps()
+      } catch (e) {
+        // dependências novas não instalaram: volta o código para a versão que roda com as atuais
+        git('checkout', '-q', '-f', VERSION)
+        throw new Error(`dependências: ${String(e?.message || e).slice(0, 200)}`)
+      }
     }
     console.log(`atualizado ${VERSION} -> ${next}, reiniciando…`)
     process.exit(0)
@@ -169,7 +193,7 @@ function contactsTotal() {
 
 async function heartbeat() {
   try {
-    const stats = { lastNumber: lastNumber(), today: todayStats(), owners: OWNERS, usage: usageDays(), contactsAll: contactsTotal() }
+    const stats = { node: process.version, lastNumber: lastNumber(), today: todayStats(), owners: OWNERS, usage: usageDays(), contactsAll: contactsTotal() }
     const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus(), selftest: selftestResult || undefined, stats, groupInfo: await groupInfo() }) })
     if (r.ok) selftestResult = null
     const d = await r.json().catch(() => ({}))
