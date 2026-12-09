@@ -16,6 +16,7 @@ let running = false
 let stop = false
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const OPENINGS = ['Oi!', 'Olá!', 'Oi, tudo bem?', 'E aí!', 'Oii!']
+const GROUP_OPENINGS = ['Oi, pessoal!', 'Olá, grupo!', 'E aí, galera!', 'Oi, gente!']
 
 export const broadcastStatus = () => ({ id: state.id, sent: state.sent.length, failed: state.failed.length, done: state.done, running })
 export function stopBroadcast() {
@@ -40,13 +41,23 @@ export async function runBroadcast(getSock, job, log = console) {
   stop = false
   let errs = 0
   try {
+    // aviso só para grupos: a lista é a dos grupos em que o robô está agora (guardada para retomar igual)
+    if (job.target === 'groups') {
+      if (!state.groups?.length) {
+        const sock = typeof getSock === 'function' ? getSock() : getSock
+        state.groups = Object.keys((await sock.groupFetchAllParticipating()) || {}).filter((g) => g.endsWith('@g.us'))
+        save()
+        log.log?.(`aviso ${state.id}: ${state.groups.length} grupos`)
+      }
+      job = { ...job, numbers: state.groups }
+    }
     for (let i = 0; i < job.numbers.length; i++) {
       if (stop) break
       const raw = job.numbers[i]
       // identificador do WhatsApp (ex.: 1234@lid, de quem mandou mensagem que falhou): manda direto
-      const direct = /^\d+@(lid|s\.whatsapp\.net)$/.test(String(raw)) ? String(raw) : ''
+      const direct = /^\d+(?:-\d+)?@(lid|s\.whatsapp\.net|g\.us)$/.test(String(raw)) ? String(raw) : ''
       const n = direct || String(raw).replace(/\D/g, '')
-      if (!n || state.sent.includes(n) || state.failed.includes(n) || isIgnored(direct || `${n}@s.whatsapp.net`)) continue
+      if (!n || state.sent.includes(n) || state.failed.includes(n) || (!n.endsWith('@g.us') && isIgnored(direct || `${n}@s.whatsapp.net`))) continue
       const sock = typeof getSock === 'function' ? getSock() : getSock
       let step = 'lookup'
       try {
@@ -59,7 +70,8 @@ export async function runBroadcast(getSock, job, log = console) {
           continue
         }
         step = 'send'
-        const opening = OPENINGS[Math.floor(Math.random() * OPENINGS.length)]
+        const opens = n.endsWith('@g.us') ? GROUP_OPENINGS : OPENINGS
+        const opening = opens[Math.floor(Math.random() * opens.length)]
         await sock.sendPresenceUpdate('composing', hit.jid).catch(() => {})
         await sleep(1500 + Math.random() * 2000)
         await sock.sendMessage(hit.jid, { text: job.text.replace('{oi}', opening) })
