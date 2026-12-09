@@ -51,6 +51,12 @@ Atualizado em 30/11/2026.
 7. **Voz por texto (TTS)** e **legenda automática** do áudio.
 8. **Editor do site:** imagem sobre vídeo, texto livre, emojis, efeitos animados, modelos prontos; readicionar "Partir de uma figurinha da galeria".
 9. **Galeria:** "Fazer a minha versão", ranking semanal, figurinha do dia, coleções.
+10. **Mídia de visualização única:** foto ou vídeo enviado como "ver uma vez" também vira figurinha (privado e grupo).
+11. **IA no grupo:** o robô responder como assistente de IA nos grupos (pedidos escritos/por áudio, memes, busca), não só mídia com *fig*.
+
+## Segurança/limpeza (da revisão de 09/12)
+- **Item 7:** `robots.txt`, `sitemap.xml` e página "não encontrada" com status 404 (hoje tudo responde 200 com a página inicial). Aguarda liberar SEO.
+- **Item 10:** atualizar o Baileys (mensagens ilegíveis em grupo, "No session found").
 
 ## Adiado
 - App Android.
