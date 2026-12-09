@@ -34,6 +34,8 @@ export const groupOf = (g: string) => (/^[\d-]{10,40}$/.test(String(g || '').spl
 type Store = {
   get<T>(k: string): Promise<T | null>
   put(k: string, v: unknown, ttlSec?: number): Promise<void>
+  /** grava várias chaves de uma vez (tudo ou nada) */
+  putMany?(entries: [string, unknown][]): Promise<void>
 }
 
 const MP = 'https://api.mercadopago.com'
@@ -158,8 +160,11 @@ export async function grantTrial(store: Store, group: string) {
   const until = Date.now() + 24 * 3600_000
   list[g] = until
   trials[g] = until
-  await store.put('bot:groups', list)
-  await store.put('bot:trials', trials)
+  if (store.putMany) await store.putMany([['bot:groups', list], ['bot:trials', trials]])
+  else {
+    await store.put('bot:trials', trials)
+    await store.put('bot:groups', list)
+  }
   return until
 }
 

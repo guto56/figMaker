@@ -1489,7 +1489,14 @@ async function heartbeat(req: Request, env: Env) {
 }
 
 /* ---------------- Pix (Mercado Pago) ---------------- */
-const pixStore = (env: Env) => ({ get: <T,>(k: string) => stGet<T>(env, k), put: (k: string, v: unknown, ttl?: number) => stPut(env, k, v, ttl) })
+const pixStore = (env: Env) => ({
+  get: <T,>(k: string) => stGet<T>(env, k),
+  put: (k: string, v: unknown, ttl?: number) => stPut(env, k, v, ttl),
+  putMany: async (entries: [string, unknown][]) => {
+    const q = 'INSERT INTO bot_state (k, v, expires_at) VALUES (?,?,NULL) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at'
+    await env.DB.batch(entries.map(([k, v]) => env.DB.prepare(q).bind(k, JSON.stringify(v))))
+  },
+})
 
 /** POST {user, plan} cria a cobrança; GET /:id confere se pagou. Só o robô (token). */
 async function botPix(req: Request, env: Env, url: URL) {
