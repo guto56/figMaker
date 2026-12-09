@@ -131,7 +131,12 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
   const groupUntil = (gid) => st.paid[gidOf(gid)] || 0
   const isPaid = (gid) => groupUntil(gid) > Date.now()
 
-  const say = (sock, jid, text, quoted) => sock.sendMessage(jid, { text }, quoted ? { quoted } : undefined).catch((e) => log.error?.('grupo: não mandei', e?.message))
+  // citando a mensagem quando dá; se o WhatsApp recusar a citação (mensagem apagada, item-not-found), manda sem citar
+  const send = (sock, jid, content, quoted) =>
+    sock.sendMessage(jid, content, quoted ? { quoted } : undefined)
+      .catch((e) => (quoted ? sock.sendMessage(jid, content) : Promise.reject(e)))
+      .catch((e) => log.error?.('grupo: não mandei', e?.message))
+  const say = (sock, jid, text, quoted) => send(sock, jid, { text }, quoted)
 
   /* ---------- Pix no grupo ---------- */
   const open = new Map() // grupo → cobrança aberta { id, expiresAt, timer, checking }
@@ -245,14 +250,14 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       st.told[k] = 1
       save()
       const tag = m.key.participant || who
-      await sock.sendMessage(gid, {
+      await send(sock, gid, {
         text: `@${digits(tag)} acabaram suas ${GROUP_FREE} grátis de hoje no grupo 😅\n\n` +
           `Pra continuar agora:\n` +
           (botNumber ? `📲 No privado: wa.me/${botNumber}\n` : '') +
           `🌐 No site: zapfig.site\n\n` +
           `👥 Grupo todo sem limite: mande *pagar* (${GROUP_PRICE}/mês)`,
         mentions: [tag],
-      }, { quoted: m }).catch((e) => log.error?.('grupo: não mandei', e?.message))
+      }, m)
     }
     return false
   }

@@ -1543,10 +1543,13 @@ async function statDownload(req: Request, env: Env) {
 const digitsOnly = (v: unknown) => String(v ?? '').replace(/\D/g, '')
 async function adminAuth(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  // 2 senhas erradas na mesma faixa de rede: bloqueia por 1 hora, inclusive a senha certa
+  const lockKey = `admfail:${ip(req)}`
+  const fails = (await stGet<number>(env, lockKey)) ?? 0
+  if (fails >= 2) return err('Bloqueado por senha errada. Espere 1 hora.', 429)
   if (env.ADMIN_KEY && auth && (await sameHash(await sha(auth), await sha(env.ADMIN_KEY)))) return null
-  // tentativa errada: conta por faixa de rede e trava depois de 10 por hora
-  if (await limited(env, `admfail:${ip(req)}`, 10, 3600_000)) return err('Muitas tentativas. Espere 1 hora.', 429)
-  return err('Senha errada.', 401)
+  await stPut(env, lockKey, fails + 1, 3600)
+  return fails + 1 >= 2 ? err('Bloqueado por senha errada. Espere 1 hora.', 429) : err('Senha errada. Mais um erro bloqueia por 1 hora.', 401)
 }
 const botReq = (env: Env, url: string, method: string, body?: unknown) =>
   new Request(url, { method, headers: { authorization: `Bearer ${env.BOT_TOKEN}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
