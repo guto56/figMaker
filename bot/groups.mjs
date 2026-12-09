@@ -7,7 +7,7 @@
 import { downloadMediaMessage } from '@whiskeysockets/baileys'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
-import { isOwner, isUnlimited } from './limits.mjs'
+import { isOwner, isTesting, isUnlimited } from './limits.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio } from './maker.mjs'
 
 export const GROUP_PRICE = 'R$ 9,90'
@@ -217,7 +217,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
   async function allow(sock, gid, m, owner, who, botNumber) {
     const g = gidOf(gid)
     roll()
-    if (owner || isUnlimited(who)) return true
+    if ((owner && !isTesting(who)) || isUnlimited(who)) return true
     if (isPaid(gid)) {
       if ((st.made[g] || 0) >= GROUP_DAILY) {
         await say(sock, gid, `⏸️ O grupo chegou a ${GROUP_DAILY} figurinhas hoje. Amanhã tem mais!`, m)
@@ -246,7 +246,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     const g = gidOf(gid)
     roll()
     st.made[g] = (st.made[g] || 0) + 1
-    if (!isPaid(gid) && !owner) st.person[personKey(gid, who)] = (st.person[personKey(gid, who)] || 0) + 1
+    if (!isPaid(gid) && !(owner && !isTesting(who))) st.person[personKey(gid, who)] = (st.person[personKey(gid, who)] || 0) + 1
     save()
   }
 

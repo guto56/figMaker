@@ -1,4 +1,4 @@
-// Limite de figurinhas feitas pelo robô: 3 por pessoa por dia (horário de Brasília).
+// Limite de figurinhas feitas pelo robô: 2 por pessoa por dia (horário de Brasília).
 // As figurinhas pedidas pelo site (código ZAPFIG) não contam.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -53,9 +53,35 @@ export function isOwner(jid) {
   const d = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
   return d.length >= 8 && UNLIMITED.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
 }
+// modo teste do dono ("modo teste"): o número dele passa a ter o limite de quem não paga
+const TEST_FILE = 'data/modo-teste.json'
+let testing = []
+try {
+  testing = JSON.parse(readFileSync(TEST_FILE, 'utf8'))
+} catch {
+  /* ninguém em teste */
+}
+export function isTesting(jid) {
+  const d = digitsOf(jid)
+  return d.length >= 8 && testing.some((n) => d === n || d.endsWith(n.slice(-8)))
+}
+export function setTesting(jids, on) {
+  const ds = jids.map(digitsOf).filter((d) => d.length >= 8)
+  testing = testing.filter((n) => !ds.some((d) => d === n || d.endsWith(n.slice(-8))))
+  if (on) testing.push(...ds)
+  try {
+    writeFileSync(TEST_FILE, JSON.stringify(testing))
+  } catch {
+    /* sem disco: fica só na memória */
+  }
+  roll()
+  for (const j of jids) delete state.counts[j]
+  save()
+}
 export function isUnlimited(jid) {
   const d = String(jid).split('@')[0].replace(/\D/g, '')
   if (paidUntil(jid)) return true
+  if (isTesting(jid)) return false
   return [...UNLIMITED, ...extra].some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
 }
 const FILE = 'data/limites.json'

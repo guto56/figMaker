@@ -22,7 +22,7 @@ import { createFlow } from './flow.mjs'
 import { createGroups, groupPitch } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
-import { isIgnored, setExtraUnlimited, setIgnored, setPaid } from './limits.mjs'
+import { DAILY_LIMIT, isIgnored, isOwner, isTesting, setExtraUnlimited, setIgnored, setPaid, setTesting } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
@@ -424,6 +424,14 @@ async function handle(sock, m, live = true) {
   const alt = m.key.remoteJidAlt || m.key.participantAlt || ''
   if (isIgnored(jid) || (alt && isIgnored(alt))) return
   const text = m.message?.conversation || m.message?.extendedTextMessage?.text || ''
+  // "modo teste" (só o dono): o número dele passa a ter o limite grátis; "modo teste off" volta ao normal
+  const testCmd = text.trim().toLowerCase().match(/^modo teste(?: (on|off|ligar|desligar))?$/)
+  if (testCmd && (isOwner(jid) || (alt && isOwner(alt)))) {
+    const on = !/off|desligar/.test(testCmd[1] || '') && !(testCmd[1] === undefined && isTesting(jid))
+    setTesting([jid, alt].filter(Boolean), on)
+    await sock.sendMessage(jid, { text: on ? `🧪 Modo teste ligado: você tem ${DAILY_LIMIT} grátis por dia, como todo mundo (contagem zerada).\nPara voltar: *modo teste off*` : '✅ Modo teste desligado: você voltou a ser sem limite.' }, { quoted: m }).catch(() => {})
+    return
+  }
   // "grupo": explica o plano para grupos
   if (live && GROUP_ASK.test(text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[?!.]/g, '').trim())) {
     await sock.sendMessage(jid, { text: groupPitch(botIds(sock)[0]) }, { quoted: m }).catch(() => {})
