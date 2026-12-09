@@ -11,7 +11,7 @@ import { tiktokDownload } from './tiktok.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toSpeechMp3, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
 import { track } from './users.mjs'
-import { groupPitch, viewOnceInfo } from './groups.mjs'
+import { groupPitch, shapeOf, viewOnceInfo } from './groups.mjs'
 import { doneJob, reasonText, saveJob } from './jobs.mjs'
 
 const SITE = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
@@ -1825,7 +1825,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     if (quotedMedia) m = quotedMedia
     // visualização única que chegou trancada: o WhatsApp não manda a foto para aparelhos conectados
     const vo = viewOnceInfo(m.message)
-    if (vo) log.log?.(`visualização única de ${user}${quotedMedia ? ' (respondida com fig)' : ''}: ${vo.locked ? 'sem chave' : 'aberta'}`)
+    if (vo) log.log?.(`visualização única de ${user}${quotedMedia ? ' (respondida com fig)' : ''}: ${vo.locked ? 'sem chave' : 'aberta'} ${shapeOf(m.message).slice(0, 600)}`)
     if (vo?.locked) {
       await say(sock, jid, quotedMedia
         ? '👁️ Essa é de *visualização única* e o WhatsApp não me deixou abrir. Mande a foto ou vídeo de novo sem a visualização única.'

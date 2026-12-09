@@ -69,6 +69,14 @@ function unwrap(msg) {
 
 const MEDIA_KEYS = ['imageMessage', 'videoMessage', 'stickerMessage', 'documentMessage']
 /** Mídia de visualização única? locked = chegou sem a chave (o WhatsApp não libera para este aparelho). */
+/** Formato de uma mensagem (só nomes de campos e tamanhos, sem conteúdo) para diagnóstico. */
+export function shapeOf(o, depth = 0) {
+  if (o == null || depth > 5) return String(o)
+  if (Buffer.isBuffer(o) || o instanceof Uint8Array) return `bytes(${o.length})`
+  if (typeof o !== 'object') return typeof o === 'string' ? `str(${o.length})` : typeof o
+  return '{' + Object.keys(o).filter((k) => o[k] != null && k !== 'jpegThumbnail').map((k) => `${k}:${shapeOf(o[k], depth + 1)}`).join(',') + '}'
+}
+
 export function viewOnceInfo(message) {
   const raw = message || {}
   const wrapped = !!(raw.viewOnceMessage || raw.viewOnceMessageV2 || raw.viewOnceMessageV2Extension || raw.ephemeralMessage?.message?.viewOnceMessage || raw.ephemeralMessage?.message?.viewOnceMessageV2)
@@ -398,7 +406,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     if (!media) return say(sock, gid, USAGE, m)
     // visualização única trancada: o WhatsApp não manda a foto para aparelhos conectados
     const vo = viewOnceInfo(src.message)
-    if (vo) log.log?.(`grupo ${gid}: visualização única ${vo.locked ? 'sem chave' : 'aberta'}`)
+    if (vo) log.log?.(`grupo ${gid}: visualização única ${vo.locked ? 'sem chave' : 'aberta'} ${shapeOf(src.message).slice(0, 600)}`)
     if (vo?.locked) return say(sock, gid, '👁️ Essa é de *visualização única* e o WhatsApp não me deixou abrir. Mande de novo sem a visualização única, com *fig*.', m)
     if (media.size > MAX_MEDIA) return say(sock, gid, '📦 Arquivo grande demais. Mande um vídeo mais curto.', m)
     // confere e já conta na mesma hora (várias mídias de uma vez não passam do limite); devolve se falhar
