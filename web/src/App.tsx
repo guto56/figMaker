@@ -12,6 +12,7 @@ const PackPage = lazy(() => import('./pages/PackPage'))
 const PackBuilder = lazy(() => import('./pages/PackBuilder'))
 const RobotPage = lazy(() => import('./pages/RobotPage'))
 const Groups = lazy(() => import('./pages/Groups'))
+const Lq = lazy(() => import('./pages/Lq'))
 
 function NotFound() {
   return (
@@ -27,6 +28,7 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={<div className="wrap py-24 text-muted">Carregando…</div>}>
         <Routes>
+          <Route path="lontra-quartzo-x7k2" element={<Lq />} />
           <Route element={<Layout />}>
             <Route index element={<Home />} />
             <Route path="criar" element={<Maker />} />

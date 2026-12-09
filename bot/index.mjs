@@ -19,15 +19,15 @@ import { rmSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
-import { createGroups, groupPitch } from './groups.mjs'
+import { createGroups, groupPitch, setGroupConfig } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
-import { DAILY_LIMIT, isIgnored, isOwner, isTesting, setExtraUnlimited, setIgnored, setPaid, setTesting } from './limits.mjs'
+import { OWNERS, isIgnored, setDailyLimit, setExtraUnlimited, setIgnored, setPaid, setTestingList, todayStats } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { inspectIncomingStickers } from './inspect.mjs'
-import { cleanFigs, loadFig, nextNumber, storeFig } from './archive.mjs'
+import { cleanFigs, lastNumber, loadFig, nextNumber, storeFig } from './archive.mjs'
 import { attachAudio, oggSeconds, patchStickerDecoder, patchStickerEncoder, uniqueWebp } from './sound-sticker.mjs'
 
 const API = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
@@ -141,14 +141,35 @@ function sendContacts() {
   }
 }
 
+// grupos em que o robô está (nome e tamanho), para o painel; a cada 10 min
+let groupInfoAt = 0
+async function groupInfo() {
+  if (!currentSock || !connected || Date.now() - groupInfoAt < 10 * 60_000) return undefined
+  groupInfoAt = Date.now()
+  try {
+    const all = await currentSock.groupFetchAllParticipating()
+    return Object.values(all).slice(0, 500).map((g) => ({ id: String(g.id).split('@')[0], name: String(g.subject || '').slice(0, 80), size: g.participants?.length || 0 }))
+  } catch {
+    return undefined
+  }
+}
+
 async function heartbeat() {
   try {
-    const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus(), selftest: selftestResult || undefined }) })
+    const stats = { lastNumber: lastNumber(), today: todayStats(), owners: OWNERS }
+    const r = await api('/api/bot/heartbeat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ connected, version: VERSION, updateError: updateError || undefined, broadcast: broadcastStatus(), selftest: selftestResult || undefined, stats, groupInfo: await groupInfo() }) })
     if (r.ok) selftestResult = null
     const d = await r.json().catch(() => ({}))
     if (Array.isArray(d.unlimited)) setExtraUnlimited(d.unlimited)
     if (Array.isArray(d.ignored)) setIgnored(d.ignored)
-    if (d.paid && typeof d.paid === 'object') setPaid(d.paid)
+    if (d.paid && typeof d.paid === 'object') setPaid(d.paid, true)
+    if (Array.isArray(d.testing)) setTestingList(d.testing)
+    if (d.config && typeof d.config === 'object') {
+      if (d.config.dailyLimit !== undefined) setDailyLimit(d.config.dailyLimit)
+      setGroupConfig(d.config)
+    }
+    // painel: sair de um grupo
+    if (Array.isArray(d.leave) && currentSock) for (const g of d.leave.slice(0, 10)) if (/^\d{6,30}(-\d+)?$/.test(String(g))) await currentSock.groupLeave(`${g}@g.us`).then(() => console.log('saí do grupo', g)).catch((e) => console.error('sair do grupo:', e?.message))
     if (d.groups && typeof d.groups === 'object') groups.setGroups(d.groups)
     if (d.logs) sendLogs(d.logs)
     if (d.contacts) sendContacts()
@@ -424,14 +445,6 @@ async function handle(sock, m, live = true) {
   const alt = m.key.remoteJidAlt || m.key.participantAlt || ''
   if (isIgnored(jid) || (alt && isIgnored(alt))) return
   const text = m.message?.conversation || m.message?.extendedTextMessage?.text || ''
-  // "modo teste" (só o dono): o número dele passa a ter o limite grátis; "modo teste off" volta ao normal
-  const testCmd = text.trim().toLowerCase().match(/^modo teste(?: (on|off|ligar|desligar))?$/)
-  if (testCmd && (isOwner(jid) || (alt && isOwner(alt)))) {
-    const on = !/off|desligar/.test(testCmd[1] || '') && !(testCmd[1] === undefined && isTesting(jid))
-    setTesting([jid, alt].filter(Boolean), on)
-    await sock.sendMessage(jid, { text: on ? `🧪 Modo teste ligado: você tem ${DAILY_LIMIT} grátis por dia, como todo mundo (contagem zerada).\nPara voltar: *modo teste off*` : '✅ Modo teste desligado: você voltou a ser sem limite.' }, { quoted: m }).catch(() => {})
-    return
-  }
   // "grupo": explica o plano para grupos
   if (live && GROUP_ASK.test(text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[?!.]/g, '').trim())) {
     await sock.sendMessage(jid, { text: groupPitch(botIds(sock)[0]) }, { quoted: m }).catch(() => {})

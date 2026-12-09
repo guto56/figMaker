@@ -710,7 +710,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     const res = agent ? await agent(ctx, text).catch(() => null) : null
     if (!res) {
       const r = await askAi(user, describe(s, user), text)
-      return say(sock, jid, r || (s ? '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).' : WELCOME))
+      return say(sock, jid, r || (s ? '👆 Toque em uma opção da enquete acima (ou mande *cancelar*).' : welcome()))
     }
     // "gerar" só quando a pessoa pediu com essas palavras (a IA às vezes acrescenta sozinha)
     const wantsGo = /\b(manda|mande|envia|envie|gera|gerar|gere|finaliza|pronto|pode ser|pode mandar|ta bom|tá bom|ficou bom|faz|faça|cria)\b/i.test(text)
@@ -1658,7 +1658,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
   }
 
 
-  const WELCOME = `Oi! Sou o Zapfig 🤖 Faço figurinhas com texto e som 🔊\n\n📷 Mande foto, vídeo ou GIF\n✍️ Ou peça escrevendo ou por áudio 🎤\n_Ex.: batman dizendo "eu sou a noite" com BOM DIA embaixo_\n\n🎁 ${DAILY_LIMIT} por dia grátis · no site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
+  const welcome = () => `Oi! Sou o Zapfig 🤖 Faço figurinhas com texto e som 🔊\n\n📷 Mande foto, vídeo ou GIF\n✍️ Ou peça escrevendo ou por áudio 🎤\n_Ex.: batman dizendo "eu sou a noite" com BOM DIA embaixo_\n\n🎁 ${DAILY_LIMIT} por dia grátis · no site é à vontade: ${SITE}\n\n_feito por Augusto Luiz_`
   const lastReplyAt = new Map()
   const recent = new Map() // pessoa → últimas mensagens (para a IA entender o contexto)
   const REPLY_GAP_MS = 8 * 1000
@@ -1702,7 +1702,7 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       text = 'Tamo junto! 😄 Quando quiser outra, é só mandar.'
     }
     if (!text) {
-      text = WELCOME
+      text = welcome()
     }
     await say(sock, jid, text, m)
   }

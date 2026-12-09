@@ -28,6 +28,7 @@ export interface Env {
   FREESOUND_KEY: string
   IP_SALT: string
   BOT_TOKEN: string
+  ADMIN_KEY?: string
   NTFY_TOPIC: string
   SERPER_DAILY?: string
   OPENROUTER_KEY?: string
@@ -776,7 +777,7 @@ async function botRoute(req: Request, env: Env, code: string, part?: string) {
 /* ---------------- saúde do robô ---------------- */
 // O robô manda um "estou vivo" a cada minuto; um cron confere a cada 5 minutos e avisa o dono
 // (notificação no app ntfy) quando ele cai e quando volta.
-type Heartbeat = { at: number; connected: boolean; since: number; version?: string; updatedAt?: number; updateError?: string; broadcast?: unknown }
+type Heartbeat = { at: number; connected: boolean; since: number; version?: string; updatedAt?: number; updateError?: string; broadcast?: unknown; stats?: unknown }
 type AlertState = { down: boolean; at: number; reason?: string }
 
 /** Dono pede atualização do robô (mesmo token do robô). GET mostra o estado. */
@@ -1447,7 +1448,7 @@ async function botContacts(req: Request, env: Env) {
 async function heartbeat(req: Request, env: Env) {
   const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!env.BOT_TOKEN || !auth || !(await sameHash(await sha(auth), await sha(env.BOT_TOKEN)))) return err('Não autorizado.', 401)
-  const body = (await req.json().catch(() => ({}))) as { connected?: boolean; version?: string; updateError?: string; broadcast?: unknown; selftest?: { at?: number; fails?: unknown[] } }
+  const body = (await req.json().catch(() => ({}))) as { connected?: boolean; version?: string; updateError?: string; broadcast?: unknown; selftest?: { at?: number; fails?: unknown[] }; stats?: unknown; groupInfo?: unknown }
   const prev = await stGet<Heartbeat>(env, 'bot:hb')
   const connected = !!body.connected
   const version = typeof body.version === 'string' ? body.version.slice(0, 12) : undefined
@@ -1459,7 +1460,9 @@ async function heartbeat(req: Request, env: Env) {
     updatedAt: version && prev?.version && prev.version !== version ? Date.now() : prev?.updatedAt,
     updateError: typeof body.updateError === 'string' ? body.updateError.slice(0, 300) : undefined,
     broadcast: body.broadcast && typeof body.broadcast === 'object' ? body.broadcast : undefined,
+    stats: body.stats && typeof body.stats === 'object' ? body.stats : undefined,
   }
+  if (Array.isArray(body.groupInfo)) await stPut(env, 'bot:groupinfo', { at: Date.now(), list: body.groupInfo.slice(0, 500) })
   // autoteste diário do robô (TikTok/yt-dlp no servidor): o monitor lê e avisa se falhar
   const st = body.selftest
   const selftest = st && Array.isArray(st.fails) ? { at: Date.now(), fails: st.fails.slice(0, 5).map((f) => String(f).slice(0, 200)) } : (prev as any)?.selftest
@@ -1477,7 +1480,11 @@ async function heartbeat(req: Request, env: Env) {
   const broadcast = await stGet<{ id: string; text: string; numbers: string[]; stop?: boolean }>(env, 'bot:broadcast')
   const paid = await paidList(pixStore(env))
   const groups = await groupList(pixStore(env))
-  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups })
+  const testing = (await stGet<string[]>(env, 'bot:testing')) ?? []
+  const config = (await stGet<Record<string, number>>(env, 'bot:config')) ?? {}
+  const leave = await stGet<string[]>(env, 'bot:leave')
+  if (leave) await stDel(env, 'bot:leave')
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups, testing, config, leave: leave ?? [] })
 }
 
 /* ---------------- Pix (Mercado Pago) ---------------- */
@@ -1511,6 +1518,104 @@ async function botPix(req: Request, env: Env, url: URL) {
   } catch (e) {
     console.error('pix', (e as Error).message)
     return err('Não consegui gerar o Pix agora.', 502)
+  }
+}
+
+/* ---------------- Painel do dono (caminho disfarçado, senha ADMIN_KEY) ---------------- */
+const digitsOnly = (v: unknown) => String(v ?? '').replace(/\D/g, '')
+async function adminAuth(req: Request, env: Env) {
+  const auth = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (env.ADMIN_KEY && auth && (await sameHash(await sha(auth), await sha(env.ADMIN_KEY)))) return null
+  // tentativa errada: conta por faixa de rede e trava depois de 10 por hora
+  if (await limited(env, `admfail:${ip(req)}`, 10, 3600_000)) return err('Muitas tentativas. Espere 1 hora.', 429)
+  return err('Senha errada.', 401)
+}
+const botReq = (env: Env, url: string, method: string, body?: unknown) =>
+  new Request(url, { method, headers: { authorization: `Bearer ${env.BOT_TOKEN}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+
+async function admin(req: Request, env: Env, url: URL) {
+  const denied = await adminAuth(req, env)
+  if (denied) return denied
+  const op = url.pathname.slice('/api/lq7/'.length)
+  const noStore = { 'cache-control': 'no-store' }
+  if (req.method === 'GET' && op === 'state') {
+    const store = pixStore(env)
+    const logs = (await env.DB.prepare("SELECT v FROM bot_state WHERE k LIKE 'pix:paidlog:%'").all<{ v: string }>()).results
+      .map((r) => { try { return JSON.parse(r.v) } catch { return null } }).filter(Boolean)
+      .sort((a: { at: number }, b: { at: number }) => b.at - a.at).slice(0, 100)
+    const job = await stGet<{ id: string; text: string; numbers: string[] }>(env, 'bot:broadcast')
+    const contacts = await stGet<{ at: number; list: unknown[] }>(env, 'bot:contacts')
+    return json({
+      now: Date.now(),
+      hb: await stGet(env, 'bot:hb'),
+      unlimited: (await stGet<string[]>(env, 'bot:unlimited')) ?? [],
+      ignored: (await stGet<string[]>(env, 'bot:ignored')) ?? [],
+      testing: (await stGet<string[]>(env, 'bot:testing')) ?? [],
+      config: (await stGet<Record<string, number>>(env, 'bot:config')) ?? {},
+      paid: (await store.get<Record<string, number>>('bot:paid')) ?? {},
+      groups: await groupList(store),
+      groupInfo: await stGet(env, 'bot:groupinfo'),
+      payments: logs,
+      broadcast: job ? { id: job.id, text: job.text, total: job.numbers?.length ?? 0 } : null,
+      contacts: contacts?.list?.length ?? 0,
+      updateQueued: !!(await stGet(env, 'bot:update')),
+    }, 200, noStore)
+  }
+  if (req.method === 'GET' && op === 'logs') return json((await stGet(env, 'bot:logs')) ?? { at: 0, text: '' }, 200, noStore)
+  if (req.method !== 'POST' || op !== 'act') return err('Não encontrado.', 404)
+  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>
+  const n = digitsOnly(b.n)
+  const editList = async (key: string, add: boolean) => {
+    if (n.length < 8 || n.length > 15) return err('Número inválido.')
+    const list = ((await stGet<string[]>(env, key)) ?? []).filter((x) => digitsOnly(x) !== n)
+    if (add) list.push(n)
+    await stPut(env, key, list.slice(-500))
+    return json({ ok: true, list })
+  }
+  switch (String(b.op)) {
+    case 'unlimited.add': return editList('bot:unlimited', true)
+    case 'unlimited.remove': return editList('bot:unlimited', false)
+    case 'ignored.add': return editList('bot:ignored', true)
+    case 'ignored.remove': return editList('bot:ignored', false)
+    case 'testing.add': return editList('bot:testing', true)
+    case 'testing.remove': return editList('bot:testing', false)
+    case 'paid.grant': {
+      if (n.length < 8 || n.length > 15) return err('Número inválido.')
+      const days = Math.max(-1, Math.min(366, Number(b.days) || 0))
+      const paid = (await stGet<Record<string, number>>(env, 'bot:paid')) ?? {}
+      if (days > 0) paid[n] = Math.max(Date.now(), paid[n] || 0) + days * 24 * 3600_000
+      else delete paid[n]
+      for (const [k, v] of Object.entries(paid)) if (v < Date.now()) delete paid[k]
+      await stPut(env, 'bot:paid', paid)
+      return json({ ok: true, until: paid[n] ?? null })
+    }
+    case 'group.grant': {
+      const days = Math.max(-1, Math.min(366, Number(b.days) || 0))
+      const until = await grantGroup(pixStore(env), String(b.g ?? ''), days)
+      return until ? json({ ok: true, until }) : err('Grupo inválido.')
+    }
+    case 'group.leave': {
+      const g = String(b.g ?? '').replace(/@g\.us$/, '')
+      if (!/^\d{6,30}(-\d+)?$/.test(g)) return err('Grupo inválido.')
+      const list = (await stGet<string[]>(env, 'bot:leave')) ?? []
+      await stPut(env, 'bot:leave', [...new Set([...list, g])].slice(-10), 3600)
+      return json({ ok: true })
+    }
+    case 'config.set': {
+      const cur = (await stGet<Record<string, number>>(env, 'bot:config')) ?? {}
+      for (const [k, max] of [['dailyLimit', 50], ['groupFree', 50], ['groupDaily', 2000]] as const) {
+        const v = Number(b[k])
+        if (b[k] !== undefined && b[k] !== '' && Number.isInteger(v) && v >= 0 && v <= max) cur[k] = v
+      }
+      await stPut(env, 'bot:config', cur)
+      return json({ ok: true, config: cur })
+    }
+    case 'bot.update': return requestUpdate(botReq(env, url.href, 'POST'), env)
+    case 'bot.logs': return botLogs(botReq(env, url.href, 'POST', { since: String(b.since ?? '-60min') }), env)
+    case 'contacts.refresh': await stPut(env, 'bot:contactsreq', Date.now(), 600); return json({ ok: true })
+    case 'broadcast.stop': return botBroadcast(botReq(env, url.href, 'POST', { stop: true }), env)
+    case 'broadcast.send': return botBroadcast(botReq(env, url.href, 'POST', { text: String(b.text ?? '') }), env)
+    default: return err('Ação desconhecida.')
   }
 }
 
@@ -1627,6 +1732,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/bot/serper' || p === '/api/bot/sources') return await serperBalance(req, env)
   if (p === '/api/bot/contacts') return await botContacts(req, env)
   if (p === '/api/bot/broadcast') return await botBroadcast(req, env)
+  if (p.startsWith('/api/lq7/')) return await admin(req, env, url)
   if (p === '/api/bot/pix' || p.startsWith('/api/bot/pix/')) return await botPix(req, env, url)
   if (p === '/api/pix/webhook' && method === 'POST') {
     if (await limited(env, `wh:${ip(req)}`, 120)) return new Response('ok')

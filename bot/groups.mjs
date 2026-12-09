@@ -11,8 +11,15 @@ import { isOwner, isTesting, isUnlimited } from './limits.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio } from './maker.mjs'
 
 export const GROUP_PRICE = 'R$ 9,90'
-export const GROUP_FREE = Number(process.env.GROUP_FREE || 2) // grátis por pessoa por dia em grupo sem plano (separado do privado)
-const GROUP_DAILY = Number(process.env.GROUP_DAILY || 150) // teto por grupo por dia (uso justo)
+export let GROUP_FREE = Number(process.env.GROUP_FREE || 2) // grátis por pessoa por dia em grupo sem plano (separado do privado)
+let GROUP_DAILY = Number(process.env.GROUP_DAILY || 150) // teto por grupo por dia (uso justo)
+/** Ajustes do painel: grátis por pessoa no grupo e teto do grupo pago. */
+export function setGroupConfig(c) {
+  const f = Number(c?.groupFree)
+  if (Number.isInteger(f) && f >= 0 && f <= 50) GROUP_FREE = f
+  const d = Number(c?.groupDaily)
+  if (Number.isInteger(d) && d >= 1 && d <= 2000) GROUP_DAILY = d
+}
 const MAX_MEDIA = 40 * 1024 * 1024
 const DAY = 24 * 3600_000
 const FILE = 'data/grupos.json'

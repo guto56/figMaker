@@ -2,11 +2,17 @@
 // As figurinhas pedidas pelo site (código ZAPFIG) não contam.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
-export const DAILY_LIMIT = Number(process.env.DAILY_LIMIT || 2)
+export let DAILY_LIMIT = Number(process.env.DAILY_LIMIT || 2)
+/** Limite grátis por dia no privado, ajustado pelo painel. */
+export function setDailyLimit(n) {
+  n = Number(n)
+  if (Number.isInteger(n) && n >= 0 && n <= 50) DAILY_LIMIT = n
+}
 // números sem limite (ex.: o dono), separados por vírgula; compara pelo final do número,
 // com e sem o 9 depois do DDD, porque o WhatsApp registra alguns números sem ele
 const clean = (list) => list.map((n) => String(n).replace(/\D/g, '')).filter((n) => n.length >= 8)
 const UNLIMITED = clean((process.env.UNLIMITED_NUMBERS || '').split(','))
+export const OWNERS = UNLIMITED
 // lista extra que vem do site (atualizada a cada sinal de vida), para liberar números sem mexer no servidor
 let extra = []
 export function setExtraUnlimited(list) {
@@ -31,8 +37,10 @@ try {
   /* ninguém pagou ainda */
 }
 const digitsOf = (jid) => String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
-export function setPaid(map) {
+export function setPaid(map, replace = false) {
   if (!map || typeof map !== 'object') return
+  // a lista do site manda (o painel pode tirar alguém antes da hora)
+  if (replace) paid = {}
   for (const [k, v] of Object.entries(map)) if (Number(v) > (paid[k] || 0)) paid[k] = Number(v)
   for (const [k, v] of Object.entries(paid)) if (v < Date.now()) delete paid[k]
   try {
@@ -53,29 +61,24 @@ export function isOwner(jid) {
   const d = String(jid).split('@')[0].split(':')[0].replace(/\D/g, '')
   return d.length >= 8 && UNLIMITED.some((n) => d.endsWith(n) || d.endsWith(n.slice(-8)))
 }
-// modo teste do dono ("modo teste"): o número dele passa a ter o limite de quem não paga
-const TEST_FILE = 'data/modo-teste.json'
+// modo teste (lista do painel): o número passa a ter o limite de quem não paga
 let testing = []
-try {
-  testing = JSON.parse(readFileSync(TEST_FILE, 'utf8'))
-} catch {
-  /* ninguém em teste */
-}
 export function isTesting(jid) {
   const d = digitsOf(jid)
   return d.length >= 8 && testing.some((n) => d === n || d.endsWith(n.slice(-8)))
 }
-export function setTesting(jids, on) {
-  const ds = jids.map(digitsOf).filter((d) => d.length >= 8)
-  testing = testing.filter((n) => !ds.some((d) => d === n || d.endsWith(n.slice(-8))))
-  if (on) testing.push(...ds)
-  try {
-    writeFileSync(TEST_FILE, JSON.stringify(testing))
-  } catch {
-    /* sem disco: fica só na memória */
-  }
+export function setTestingList(list) {
+  if (!Array.isArray(list)) return
+  const before = testing
+  testing = clean(list)
+  // quem acabou de entrar no teste começa o dia do zero
+  const fresh = testing.filter((n) => !before.includes(n))
+  if (!fresh.length) return
   roll()
-  for (const j of jids) delete state.counts[j]
+  for (const j of Object.keys(state.counts)) {
+    const d = digitsOf(j)
+    if (fresh.some((n) => d === n || d.endsWith(n.slice(-8)))) delete state.counts[j]
+  }
   save()
 }
 export function isUnlimited(jid) {
@@ -102,6 +105,12 @@ export function remaining(jid) {
   if (isUnlimited(jid)) return Infinity
   roll()
   return Math.max(0, DAILY_LIMIT - (state.counts[jid] || 0))
+}
+/** Uso de hoje no privado: pessoas e figurinhas grátis. */
+export function todayStats() {
+  roll()
+  const v = Object.values(state.counts)
+  return { people: v.length, made: v.reduce((a, b) => a + b, 0) }
 }
 export function consume(jid) {
   if (isUnlimited(jid)) return

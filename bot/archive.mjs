@@ -17,6 +17,8 @@ try {
 }
 
 /** Reserva o próximo número. */
+/** Último número de figurinha usado. */
+export const lastNumber = () => next - 1
 export function nextNumber() {
   const n = next++
   writeFileSync(SEQ, JSON.stringify({ next }))
