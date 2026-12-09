@@ -1797,6 +1797,8 @@ export default {
     if (url.hostname !== CANONICAL_HOST && !url.pathname.startsWith('/api/') && (url.hostname === `www.${CANONICAL_HOST}` || url.hostname.endsWith('.workers.dev'))) {
       return Response.redirect(`https://${CANONICAL_HOST}${url.pathname}${url.search}`, 301)
     }
+    // service worker antigo do Monetag: 404 faz o navegador desinstalar onde ele tenha sido ativado
+    if (url.pathname === '/sw.js') return new Response('not found', { status: 404, headers: { 'cache-control': 'no-store' } })
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
     try {
       if (url.pathname.match(/^\/api\/stickers\/([^/]+)/) && !ID.test(url.pathname.split('/')[3] ?? '')) return secure(err('Figurinha não encontrada.', 404))

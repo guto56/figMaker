@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-// Painel do dono: caminho disfarçado, fora do menu, sem indexação; a senha fica só neste aparelho.
+// Painel do dono: caminho disfarçado, fora do menu, sem indexação; a senha fica só nesta aba (some ao fechar).
 const API = '/api/lq7'
 const KEY = 'lq7k'
 const POLL = 20_000 // atualização sozinha: só com a aba visível, sem pedidos sobrepostos, recua quando falha
@@ -125,7 +125,8 @@ const I = {
 export default function Lq() {
   const [key, setKey] = useState(() => {
     try {
-      return localStorage.getItem(KEY) || ''
+      localStorage.removeItem(KEY) // versão antiga guardava para sempre
+      return sessionStorage.getItem(KEY) || ''
     } catch {
       return ''
     }
@@ -154,7 +155,7 @@ export default function Lq() {
 
   const logout = useCallback(() => {
     try {
-      localStorage.removeItem(KEY)
+      sessionStorage.removeItem(KEY)
     } catch {
       /* sem armazenamento */
     }
@@ -275,7 +276,7 @@ export default function Lq() {
           setErr('')
           setKey(k)
           try {
-            localStorage.setItem(KEY, k)
+            sessionStorage.setItem(KEY, k)
           } catch {
             /* sem armazenamento */
           }
