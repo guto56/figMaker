@@ -11,7 +11,8 @@ import { tiktokDownload } from './tiktok.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toSpeechMp3, toStickerAudio, uniqueOgg } from './maker.mjs'
 import { readVote, sendPoll } from './polls.mjs'
 import { track } from './users.mjs'
-import { groupPitch } from './groups.mjs'
+import { groupPitch, viewOnceInfo } from './groups.mjs'
+import { doneJob, reasonText, saveJob } from './jobs.mjs'
 
 const SITE = (process.env.ZAPFIG_API || 'https://zapfig.site').replace(/\/$/, '')
 const SESSION_MS = 10 * 60 * 1000
@@ -114,6 +115,27 @@ function mediaOf(m) {
   return null
 }
 
+const MEDIA_KEYS = ['imageMessage', 'videoMessage', 'stickerMessage', 'documentMessage']
+
+const FIG_WORD = /^\s*[!/#.]?\s*(?:fig|figu|figurinha|sticker)\b[\s:,-]*([\s\S]*)$/i
+/** "fig" respondendo a uma mídia (serve para visualização única): devolve a mídia respondida como mensagem. */
+export function quotedMediaMsg(m) {
+  const c = unwrap(m.message)
+  const ctx = c.extendedTextMessage?.contextInfo
+  const hit = String(c.extendedTextMessage?.text || '').match(FIG_WORD)
+  if (!ctx?.quotedMessage || !hit) return null
+  const quoted = { key: { remoteJid: m.key.remoteJid, id: ctx.stanzaId, participant: ctx.participant || undefined, fromMe: false }, message: ctx.quotedMessage, pushName: m.pushName }
+  if (!mediaOf(quoted)) return null
+  // o que veio depois do "fig" vale como legenda da mídia ("fig bom dia embaixo")
+  const rest = hit[1].trim()
+  if (rest) {
+    const q = unwrap(quoted.message)
+    const k = MEDIA_KEYS.find((x) => q[x])
+    if (k && k !== 'stickerMessage') q[k] = { ...q[k], caption: rest }
+  }
+  return quoted
+}
+
 function audioOf(m) {
   const c = unwrap(m.message)
   if (c.audioMessage) {
@@ -157,6 +179,8 @@ async function download(sock, m) {
   }
   return Buffer.concat(chunks)
 }
+
+const BOOT = Date.now()
 
 // fila: uma figurinha gerada por vez
 let queue = Promise.resolve()
@@ -481,42 +505,71 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       '🔎 O Pix ainda não caiu. Assim que cair, eu aviso aqui.\nAinda não pagou? Use o código acima 👆')
   }
 
+  /** Faz e manda a figurinha descrita em spec; devolve o número dela. */
+  async function produce(sock, jid, user, spec) {
+    const st = spec.useSticker
+      ? { webp: spec.sticker, kind: spec.animated ? 'animated' : 'static' }
+      : await makeSticker({ data: spec.data, kind: spec.type, ext: spec.ext, text: spec.text, textPosition: spec.textPosition })
+    const num = await sendSticker(sock, jid, { webp: st.webp, kind: st.kind, ogg: spec.audio || null, alt: user }, undefined)
+    log.log?.(`conversa: figurinha enviada (${st.kind}${spec.audio ? `, com som ${spec.audio.length} bytes` : ', sem som'})`)
+    consume(user)
+    track(user, 'made')
+    const left = remaining(user)
+    const numbered = typeof num === 'number'
+    await say(sock, jid,
+      `✅ *Pronto!*${numbered ? ` *#${num}*` : ''}\n` +
+      `⭐ Guardar: toque e segure → *Favoritar*${spec.audio ? '\n🔊 Ouvir: toque nela' : ''}` +
+      (numbered ? `\n🔁 Sumiu ou sem som? Mande *#${num}*` : '') + '\n\n' +
+      (left === Infinity ? '📷 Outra? É só mandar.' : left > 0 ? `📷 Outra? É só mandar (faltam ${left} hoje).` : `🎁 Acabaram as ${DAILY_LIMIT} grátis de hoje.${pix ? `\n⚡ Mais agora: mande *pix* (${brl(PRICES.day)}) ou use o site: ` + SITE : '\nNo site é à vontade: ' + SITE}`) +
+      '\n\n_feito por Augusto Luiz_')
+    return num
+  }
+
   async function generate(sock, s) {
     s.stage = 'generating'
     const jid = s.jid
     waiting++
     if (waiting > 1) await say(sock, jid, `⏳ ${waiting - 1} na sua frente, já já sai a sua.`)
     else await say(sock, jid, '⏳ Fazendo sua figurinha…')
+    const useSticker = !!(s.media.sticker && !s.text)
+    const spec = { type: s.media.type, ext: s.media.ext, animated: !!s.media.animated, useSticker, text: s.text || null, textPosition: s.textPosition || null }
+    // guardada no disco: se o robô cair ou atualizar no meio, termina ao voltar
+    const jobId = saveJob({ where: 'pv', jid, user: s.user, ...spec }, { data: useSticker ? null : s.media.data, sticker: useSticker ? s.media.sticker : null, audio: s.audio || null })
     const job = queue.then(async () => {
-      let ok = false
       try {
-        // figurinha recebida sem texto novo: usa o arquivo original (mantém a qualidade)
-        const st = s.media.sticker && !s.text
-          ? { webp: s.media.sticker, kind: s.media.animated ? 'animated' : 'static' }
-          : await makeSticker({ data: s.media.data, kind: s.media.type, ext: s.media.ext, text: s.text, textPosition: s.textPosition })
-        const num = await sendSticker(sock, jid, { webp: st.webp, kind: st.kind, ogg: s.audio || null, alt: s.user }, undefined)
-        log.log?.(`conversa: figurinha enviada (${st.kind}${s.audio ? `, com som ${s.audio.length} bytes` : ', sem som'})`)
-        consume(s.user)
-        track(s.user, 'made')
-        ok = true
-        const left = remaining(s.user)
-        const numbered = typeof num === 'number'
-        await say(sock, jid,
-          `✅ *Pronto!*${numbered ? ` *#${num}*` : ''}\n` +
-          `⭐ Guardar: toque e segure → *Favoritar*${s.audio ? '\n🔊 Ouvir: toque nela' : ''}` +
-          (numbered ? `\n🔁 Sumiu ou sem som? Mande *#${num}*` : '') + '\n\n' +
-          (left === Infinity ? '📷 Outra? É só mandar.' : left > 0 ? `📷 Outra? É só mandar (faltam ${left} hoje).` : `🎁 Acabaram as ${DAILY_LIMIT} grátis de hoje.${pix ? `\n⚡ Mais agora: mande *pix* (${brl(PRICES.day)}) ou use o site: ` + SITE : '\nNo site é à vontade: ' + SITE}`) +
-          '\n\n_feito por Augusto Luiz_')
+        await produce(sock, jid, s.user, { ...spec, data: s.media.data, sticker: s.media.sticker, audio: s.audio || null })
       } catch (e) {
         log.error?.('falha ao gerar', e?.message)
         await say(sock, jid, '⚠️ Não consegui fazer essa figurinha. Tente com outra foto ou um vídeo mais curto.')
       } finally {
+        doneJob(jobId)
         waiting--
         end(s)
       }
     })
     queue = job.catch(() => {})
     return job
+  }
+
+  /** Figurinhas que ficaram pela metade quando o robô caiu ou foi atualizado. */
+  function resumeJobs(sock, jobs) {
+    for (const j of jobs) {
+      const job = queue.then(async () => {
+        const why = reasonText()
+        try {
+          if (!j.fresh) throw new Error('antiga demais')
+          await say(sock, j.jid, `🔄 Voltei! ${why[0].toUpperCase() + why.slice(1)} enquanto fazia sua figurinha. Aqui está ela 👇`)
+          await produce(sock, j.jid, j.user, { ...j, data: j.data.data, sticker: j.data.sticker, audio: j.data.audio || null })
+          log.log?.(`conversa: figurinha retomada depois de reiniciar (${j.jid})`)
+        } catch (e) {
+          log.error?.('retomar figurinha:', e?.message)
+          await say(sock, j.jid, `⚠️ Desculpa! ${why[0].toUpperCase() + why.slice(1)} enquanto fazia sua figurinha e não consegui terminar.\nMande a foto ou vídeo de novo, por favor 🙏`)
+        } finally {
+          doneJob(j.id)
+        }
+      })
+      queue = job.catch(() => {})
+    }
   }
 
   async function startWithMedia(sock, m, user, jid, media) {
@@ -1733,7 +1786,9 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
         await safeStep(sock, s, m, vote)
       } else if (!s && !vote.deselect) {
         log.log?.(`voto sem conversa ativa de ${user}`)
-        await say(sock, jid, '⏰ Essa conversa expirou. Mande a foto ou vídeo de novo.')
+        // enquete de antes do robô reiniciar: diz o motivo
+        const why = vote.unknown && Date.now() - BOOT < 30 * 60_000 ? reasonText() : ''
+        await say(sock, jid, why ? `🔄 ${why[0].toUpperCase() + why.slice(1)} e perdi essa conversa. Mande a foto ou vídeo de novo, por favor.` : '⏰ Essa conversa expirou. Mande a foto ou vídeo de novo.')
       }
       return true
     }
@@ -1763,6 +1818,19 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
       const heard = await hear(sock, m, user, jid, au)
       if (!heard) return true
       m = { ...m, message: { conversation: heard } }
+    }
+    // "fig" respondendo a uma foto/vídeo (inclusive de visualização única): usa a mídia respondida
+    const orig = m
+    const quotedMedia = quotedMediaMsg(m)
+    if (quotedMedia) m = quotedMedia
+    // visualização única que chegou trancada: o WhatsApp não manda a foto para aparelhos conectados
+    const vo = viewOnceInfo(m.message)
+    if (vo) log.log?.(`visualização única de ${user}${quotedMedia ? ' (respondida com fig)' : ''}: ${vo.locked ? 'sem chave' : 'aberta'}`)
+    if (vo?.locked) {
+      await say(sock, jid, quotedMedia
+        ? '👁️ Essa é de *visualização única* e o WhatsApp não me deixou abrir. Mande a foto ou vídeo de novo sem a visualização única.'
+        : '👁️ Foto ou vídeo de *visualização única* às vezes não abre pra mim.\nToque e segure nela → *Responder* → escreva *fig*. Se não der, mande sem a visualização única.', orig)
+      return true
     }
     const c = unwrap(m.message)
     if (c.reactionMessage || c.protocolMessage || c.pollUpdateMessage) return true // ignora reações e avisos do sistema
@@ -1846,5 +1914,5 @@ export function createFlow({ sendSticker, log = console, fetchMedia = download, 
     return true
   }
 
-  return { onMessage }
+  return { onMessage, resumeJobs }
 }

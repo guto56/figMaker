@@ -4,12 +4,13 @@
 //
 // No grupo o robô só responde a quem chama: mídia com a legenda "fig", resposta a uma mídia com "fig",
 // menção ao robô, ou os comandos "pagar", "plano" e "ajuda". Nada de enquetes nem conversa longa.
-import { downloadMediaMessage } from '@whiskeysockets/baileys'
+import { BufferJSON, downloadMediaMessage } from '@whiskeysockets/baileys'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import sharp from 'sharp'
 import { isOwner, isTesting, isUnlimited } from './limits.mjs'
 import { STICKER_AUDIO_MAX, makeSticker, toStickerAudio } from './maker.mjs'
 import { PRICES, brl } from './prices.mjs'
+import { doneJob, reasonText, saveJob } from './jobs.mjs'
 
 // preço vem do painel (PRICES.group), atualiza sem reiniciar
 const groupPrice = () => brl(PRICES.group)
@@ -59,11 +60,22 @@ const HELPW = /^(?:ajuda|help|como usa|como funciona|comandos|menu)$/
 function unwrap(msg) {
   let c = msg || {}
   for (let i = 0; i < 5; i++) {
-    const inner = c.ephemeralMessage?.message || c.viewOnceMessage?.message || c.viewOnceMessageV2?.message || c.documentWithCaptionMessage?.message || c.editedMessage?.message
+    const inner = c.ephemeralMessage?.message || c.viewOnceMessage?.message || c.viewOnceMessageV2?.message || c.viewOnceMessageV2Extension?.message || c.documentWithCaptionMessage?.message || c.editedMessage?.message
     if (!inner) break
     c = inner
   }
   return c
+}
+
+const MEDIA_KEYS = ['imageMessage', 'videoMessage', 'stickerMessage', 'documentMessage']
+/** Mídia de visualização única? locked = chegou sem a chave (o WhatsApp não libera para este aparelho). */
+export function viewOnceInfo(message) {
+  const raw = message || {}
+  const wrapped = !!(raw.viewOnceMessage || raw.viewOnceMessageV2 || raw.viewOnceMessageV2Extension || raw.ephemeralMessage?.message?.viewOnceMessage || raw.ephemeralMessage?.message?.viewOnceMessageV2)
+  const c = unwrap(raw)
+  const inner = MEDIA_KEYS.map((k) => c[k]).find(Boolean)
+  if (!wrapped && !inner?.viewOnce) return null
+  return { locked: !inner || !inner.mediaKey || !Object.keys(inner.mediaKey).length || !(inner.directPath || inner.url) }
 }
 
 function mediaOf(c) {
@@ -90,7 +102,7 @@ export function textParts(raw) {
   return { text: t || null, textPosition: 'bottom', mute }
 }
 
-export function createGroups({ sendSticker, pix = null, grant = null, log = console, fetchMedia = null }) {
+export function createGroups({ sendSticker, pix = null, grant = null, log = console, fetchMedia = null, chat = null }) {
   mkdirSync('data', { recursive: true })
   let st = { paid: {}, trial: {}, day: today(), made: {}, person: {}, told: {}, reminded: {}, expired: {} }
   try {
@@ -282,6 +294,48 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     save()
   }
 
+  /* ---------- papo com IA (quando chamam o robô com @ ou respondem a ele) ---------- */
+  const talk = new Map() // grupo → últimas falas [{ who, text }] (só na memória)
+  const chatUse = new Map() // grupo/pessoa → horários das respostas
+  const tired = new Map() // grupo → quando avisou que cansou
+  function remember(gid, who, text) {
+    const t = String(text || '').trim()
+    if (!t) return
+    const list = talk.get(gid) || []
+    list.push({ who: String(who || 'alguém').slice(0, 24), text: t.slice(0, 240) })
+    if (list.length > 10) list.splice(0, list.length - 10)
+    talk.set(gid, list)
+    if (talk.size > 500) talk.delete(talk.keys().next().value)
+  }
+  // por grupo: 20 por hora e 80 por dia; por pessoa: 5 a cada 5 minutos
+  function chatAllowed(gid, who) {
+    const now = Date.now()
+    const use = (k, win) => (chatUse.get(k) || []).filter((t) => now - t < win)
+    const gh = use(`g${gid}`, DAY)
+    const ph = use(`p${gid}|${digits(who)}`, 5 * 60_000)
+    if (ph.length >= 5 || gh.length >= 80 || gh.filter((t) => now - t < 3600_000).length >= 20) return false
+    chatUse.set(`g${gid}`, [...gh, now])
+    chatUse.set(`p${gid}|${digits(who)}`, [...ph, now])
+    if (chatUse.size > 2000) chatUse.delete(chatUse.keys().next().value)
+    return true
+  }
+  async function chatReply(sock, gid, m, who, name, text) {
+    if (!chatAllowed(gid, who)) {
+      if (Date.now() - (tired.get(gid) || 0) > 3600_000) {
+        tired.set(gid, Date.now())
+        await say(sock, gid, '😮‍💨 Falei demais por agora, daqui a pouco eu volto pro papo! Figurinha continua: *fig*', m)
+      }
+      return
+    }
+    await sock.sendPresenceUpdate('composing', gid).catch(() => {})
+    const history = (talk.get(gid) || []).slice(0, -1) // a última é a própria pergunta
+    const reply = await chat(text, history, name).catch(() => null)
+    await sock.sendPresenceUpdate('paused', gid).catch(() => {})
+    if (!reply) return say(sock, gid, '🤖 Deu um branco aqui, tenta de novo daqui a pouco.', m)
+    remember(gid, 'Zapfig', reply)
+    await say(sock, gid, reply, m)
+  }
+
   /* ---------- mensagens do grupo ---------- */
   async function handle(sock, m, botIds) {
     const gid = m.key.remoteJid
@@ -317,8 +371,18 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
         return say(sock, gid, stop ? '⏹️ Plano do grupo encerrado.' : `✅ Grupo liberado até *${brDate(until)}*.`, m)
       }
     }
+    // papo: guarda as últimas falas do grupo (só texto, só na memória) para a IA entender a conversa
+    const name = String(m.pushName || '').replace(/[<>\n]/g, '').slice(0, 24) || 'alguém'
+    const said = body.replace(/@\d{5,}/g, '').trim()
+    if (said && !own) remember(gid, name, said)
+    // respondendo a uma fala do robô (texto, não figurinha) sem "fig": continua o papo
+    const quotedBot = botIds.includes(digits(ctx.participant)) && ctx.quotedMessage && !mediaOf(unwrap(ctx.quotedMessage))
+    if (chat && !trig && !own && said && quotedBot && !called) return chatReply(sock, gid, m, sender || gid, name, said)
     if (!called) return // conversa normal do grupo: o robô fica quieto
     if (HELPW.test(cmd)) return say(sock, gid, help(), m)
+    // chamado com @ sem mídia (nem própria nem respondida): papo com IA
+    const quotedMedia = ctx.quotedMessage ? mediaOf(unwrap(ctx.quotedMessage)) : null
+    if (chat && mentioned && !trig && !own && !quotedMedia) return chatReply(sock, gid, m, sender || gid, name, said || '(só me chamou, sem dizer nada)')
 
     // a mídia é a própria mensagem ou a que foi respondida
     let src = null
@@ -332,12 +396,18 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       if (media) src = { key: { remoteJid: gid, id: ctx.stanzaId, participant: ctx.participant, fromMe: false }, message: ctx.quotedMessage }
     }
     if (!media) return say(sock, gid, USAGE, m)
+    // visualização única trancada: o WhatsApp não manda a foto para aparelhos conectados
+    const vo = viewOnceInfo(src.message)
+    if (vo) log.log?.(`grupo ${gid}: visualização única ${vo.locked ? 'sem chave' : 'aberta'}`)
+    if (vo?.locked) return say(sock, gid, '👁️ Essa é de *visualização única* e o WhatsApp não me deixou abrir. Mande de novo sem a visualização única, com *fig*.', m)
     if (media.size > MAX_MEDIA) return say(sock, gid, '📦 Arquivo grande demais. Mande um vídeo mais curto.', m)
     // confere e já conta na mesma hora (várias mídias de uma vez não passam do limite); devolve se falhar
     const counted = await allow(sock, gid, m, owner, sender || gid, botIds[0])
     if (!counted) return
 
     const parts = textParts(rest)
+    // guardada no disco: se o robô cair ou atualizar no meio, termina ao voltar
+    const jobId = saveJob({ where: 'group', gid, src: JSON.stringify(src, BufferJSON.replacer), m: JSON.stringify(m, BufferJSON.replacer), media, parts, counted })
     const job = queue.then(async () => {
       try {
         await sock.sendPresenceUpdate('composing', gid).catch(() => {})
@@ -348,11 +418,40 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
         log.error?.(`grupo ${gid}: falhou`, e?.message)
         await say(sock, gid, '😕 Não consegui fazer essa. Tente outra foto ou vídeo.', m)
       } finally {
+        doneJob(jobId)
         await sock.sendPresenceUpdate('paused', gid).catch(() => {})
       }
     })
     queue = job.catch(() => {})
     return job
+  }
+
+  /** Figurinhas de grupo que ficaram pela metade quando o robô caiu ou foi atualizado. */
+  function resumeJobs(sock, jobs) {
+    for (const j of jobs) {
+      const job = queue.then(async () => {
+        const why = reasonText()
+        const Why = why[0].toUpperCase() + why.slice(1)
+        let m = null
+        try {
+          m = JSON.parse(j.m, BufferJSON.reviver)
+          if (!j.fresh) throw new Error('antiga demais')
+          const src = JSON.parse(j.src, BufferJSON.reviver)
+          await sock.sendPresenceUpdate('composing', j.gid).catch(() => {})
+          await say(sock, j.gid, `🔄 Voltei! ${Why} enquanto fazia esta 👇`, m)
+          await makeFrom(sock, j.gid, src, j.media, j.parts || {}, m)
+          log.log?.(`grupo ${j.gid}: figurinha retomada depois de reiniciar`)
+        } catch (e) {
+          uncount(j.counted)
+          log.error?.(`grupo ${j.gid}: retomar falhou`, e?.message)
+          await say(sock, j.gid, `⚠️ ${Why} enquanto fazia essa figurinha e não consegui terminar. Mande de novo com *fig* 🙏`, m || undefined)
+        } finally {
+          doneJob(j.id)
+          await sock.sendPresenceUpdate('paused', j.gid).catch(() => {})
+        }
+      })
+      queue = job.catch(() => {})
+    }
   }
 
   /** Robô adicionado a um grupo: se apresenta. */
@@ -413,5 +512,5 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     }
   }
 
-  return { handle, onParticipants, onJoin, tick, setGroups, isPaid, groupUntil, textParts }
+  return { handle, resumeJobs, onParticipants, onJoin, tick, setGroups, isPaid, groupUntil, textParts }
 }

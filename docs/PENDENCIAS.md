@@ -1,6 +1,6 @@
 # Pendências
 
-Atualizado em 30/11/2026.
+Atualizado em 09/12/2026.
 
 ## Feito recentemente
 - **Robô no WhatsApp** (+55 65 99246-3819), na Oracle Cloud:
@@ -18,6 +18,10 @@ Atualizado em 30/11/2026.
   - toda figurinha leva "zapfig.site #número" como nome do pacote e zapfig.site como autor (propaganda quando encaminhada).
 - **Site/Worker:** sinal de vida, alerta e códigos de envio no banco D1 (o KV grátis estourava); limites de publicação na galeria.
 - **Segurança:** revisão de 29/11 (IA, robô, limites) e reteste com 85 PASS, ver `SECURITY_REPORT.md`.
+- **09/12:** preços e limites pelo painel (valem no robô em até 1 min); robots.txt, sitemap.xml e 404 de verdade; Baileys 7.0.2;
+  código do site entregue uma vez só; figurinha que estava sendo feita quando o robô caiu/atualizou é refeita ao voltar (ou a pessoa é avisada do motivo);
+  visualização única (direto ou respondendo com *fig*; se o WhatsApp não liberar a mídia, o robô explica);
+  papo com IA no grupo ao chamar o robô com @ ou responder a ele (regras anti-manipulação, sem falar do sistema, limite por pessoa e por grupo).
 
 ## Para fazer manualmente (dono)
 - **Limite de gasto na chave da OpenRouter** (openrouter.ai/keys → editar → Credit limit).
@@ -26,9 +30,9 @@ Atualizado em 30/11/2026.
 - **Alerta no celular:** assinar o tópico do ntfy (app ntfy) para saber quando o robô cair.
 
 ## Dinheiro (sem cobrar)
-1. **Pix no limite do robô (Mercado Pago):** no ar. Preços: 1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90.
+1. **Pix no limite do robô (Mercado Pago):** no ar. Preços editáveis no painel (padrão: 1 dia R$ 0,99, 7 dias R$ 2,49, 30 dias R$ 4,90, grupo R$ 9,90).
 2. **Google AdSense** no site: código pronto (espera de 10 s com anúncio antes do código, faixas na home e em memes, anúncios automáticos, privacidade, termos e FAQ). ID da conta, ads.txt e código de verificação prontos. Falta: aprovação do Google e os 2 blocos (VITE_ADSENSE_SLOT_WAIT, VITE_ADSENSE_SLOT_BANNER em web/.env.production); depois ligar o Offerwall (vídeo para liberar o código).
-   - **Monetag** (só até o AdSense aprovar): arquivo de verificação em web/public/sw.js (zona 12429253). Vignette (zona 12429397) ligada pelo web/.env.production; enquanto ligada, o CSP libera scripts/frames https. Ao aprovar o AdSense: apagar VITE_MONETAG_* e voltar o CSP (script-src, frame-src e connect-src sem "https:").
+   - **Monetag** (só até o AdSense aprovar): vignette (zona 12429397) ligada pelo web/.env.production; o sw.js antigo foi removido (responde 404). Ao aprovar o AdSense: apagar VITE_MONETAG_* e tirar n6wxm.com do CSP.
 3. **Pacotes patrocinados** por lojas e influenciadores locais.
 4. **Plano para grupos:** pronto (bot/groups.mjs). R$ 9,90 por 30 dias por Pix, pago no próprio grupo ("pagar"), liberação pelo ID do grupo só com o pagamento confirmado, tempo soma, aviso 3 dias antes e ao vencer, sem plano, 2 grátis por pessoa por dia no grupo (separado do privado; ao acabar, marca a pessoa e indica o privado/site), teto de 150 por dia por grupo. No grupo: mídia com a legenda "fig" ou resposta com "fig"; "fig plano", "fig ajuda". No privado: "grupo" explica como adicionar. Dono, no grupo: "fig liberar 30", "fig encerrar grupo", "pagar teste" (R$ 0,01, 1 hora).
 
@@ -41,7 +45,6 @@ Atualizado em 30/11/2026.
 - **Grupos grandes:** divulgar em grupos de memes e de figurinhas (cada grupo com o robô traz gente nova).
 
 ## Próximas funcionalidades (ordem sugerida)
-0. **Código do site entregue uma vez só:** se a pessoa repete o mesmo `ZAPFIG <código>` enquanto o robô está fora do ar, ao voltar ele entrega a figurinha repetida (visto em 01/12 com o código 3NAMAJ, entregue 3 vezes). Guardar os códigos em andamento para não repetir.
 1. **Galeria no D1:** tirar as figurinhas publicadas do KV (limite de 1000 gravações por dia) ou ativar o R2.
 2. **Painel simples de uso:** figurinhas por dia (site e robô), pessoas atendidas, uso e gasto da IA.
 3. **Escolher o trecho** do áudio ou do vídeo (hoje usa os primeiros 10 segundos).
@@ -51,12 +54,6 @@ Atualizado em 30/11/2026.
 7. **Voz por texto (TTS)** e **legenda automática** do áudio.
 8. **Editor do site:** imagem sobre vídeo, texto livre, emojis, efeitos animados, modelos prontos; readicionar "Partir de uma figurinha da galeria".
 9. **Galeria:** "Fazer a minha versão", ranking semanal, figurinha do dia, coleções.
-10. **Mídia de visualização única:** foto ou vídeo enviado como "ver uma vez" também vira figurinha (privado e grupo).
-11. **IA no grupo:** o robô responder como assistente de IA nos grupos (pedidos escritos/por áudio, memes, busca), não só mídia com *fig*.
-
-## Segurança/limpeza (da revisão de 09/12)
-- **Item 7:** `robots.txt`, `sitemap.xml` e página "não encontrada" com status 404 (hoje tudo responde 200 com a página inicial). Aguarda liberar SEO.
-- **Item 10:** atualizar o Baileys (mensagens ilegíveis em grupo, "No session found").
 
 ## Adiado
 - App Android.

@@ -15,11 +15,12 @@ import {
 import { randomBytes } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
 import { createFlow } from './flow.mjs'
 import { setPrices } from './prices.mjs'
+import { markRestart, pendingJobs, restartReason } from './jobs.mjs'
 import { createGroups, groupPitch, setGroupConfig } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
@@ -129,6 +130,7 @@ function selfUpdate() {
       }
     }
     console.log(`atualizado ${VERSION} -> ${next}, reiniciando…`)
+    markRestart('update')
     process.exit(0)
   } catch (e) {
     updateError = String(e?.message || e).slice(0, 300)
@@ -470,9 +472,38 @@ async function grantGroup(gid, days, trial = false) {
   if (!r.ok) throw new Error(d.error || 'não liberou')
   return d.until
 }
+// códigos do site já entregues (guardados no disco: valem também depois de reiniciar)
+const CODES_FILE = 'data/codes.json'
+const codesBusy = new Set()
+let codesDone = {}
+try {
+  codesDone = JSON.parse(readFileSync(CODES_FILE, 'utf8'))
+} catch {
+  /* primeiro uso */
+}
+function codeSent(code) {
+  const now = Date.now()
+  codesDone[code] = now
+  for (const [k, t] of Object.entries(codesDone)) if (now - t > 2 * 86400_000) delete codesDone[k]
+  try {
+    mkdirSync('data', { recursive: true })
+    writeFileSync(CODES_FILE, JSON.stringify(codesDone))
+  } catch {
+    /* sem disco: fica na memória */
+  }
+}
 const groupMeta = new Map() // grupo → { at, meta }
 let sockRef = null
-const groups = createGroups({ sendSticker, pix, grant: grantGroup, log: console })
+// papo no grupo (quando chamam o robô com @): IA do site, com regras próprias
+async function groupChat(text, history, name) {
+  const r = await api('/api/bot/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'group', text, history, name }) })
+  if (!r.ok) {
+    console.error('IA (grupo) respondeu', r.status)
+    return null
+  }
+  return (await r.json().catch(() => ({}))).reply || null
+}
+const groups = createGroups({ sendSticker, pix, grant: grantGroup, log: console, chat: groupChat })
 const botIds = (sock) => [sock?.user?.id, sock?.user?.lid, sock?.authState?.creds?.me?.lid].filter(Boolean).map((j) => String(j).split('@')[0].split(':')[0])
 const GROUP_ASK = /^(?:grupo|grupos|plano (?:de |para |pra )?grupos?|(?:robo|bot|zapfig) (?:no|pro|para o|pra o|em) grupo|colocar no grupo|como coloco no grupo|quero no (?:meu )?grupo)$/
 setInterval(() => groups.tick(currentSock).catch((e) => console.error('grupos:', e?.message)), 3600_000).unref?.()
@@ -519,7 +550,15 @@ async function handle(sock, m, live = true) {
     return
   }
   const code = found[1].toUpperCase()
+  // cada código sai uma vez só (a pessoa repete o código enquanto o robô está fora e tudo chega junto)
+  if (codesBusy.has(code)) return
+  if (codesDone[code]) {
+    // repetido logo em seguida (chegou tudo junto): fica quieto
+    if (live && Date.now() - codesDone[code] > 120_000) await sock.sendMessage(jid, { text: 'Essa figurinha já foi enviada ✅ Olhe um pouco acima na conversa.\nPara outra, gere um código novo no site.' }, { quoted: m }).catch(() => {})
+    return
+  }
   if (!allowed(jid)) return
+  codesBusy.add(code)
   await sock.readMessages([m.key]).catch(() => {})
   await sock.sendPresenceUpdate('composing', jid).catch(() => {})
   await sleep(800 + Math.random() * 1500)
@@ -530,6 +569,7 @@ async function handle(sock, m, live = true) {
       return
     }
     const n = await sendSticker(sock, jid, { ...job, alt, src: 'site' }, m)
+    codeSent(code)
     await sock.sendMessage(jid, { text: `Figurinha *#${n}* 🔢\nSe um dia o som sumir, mande *#${n}* aqui que eu mando de novo.` }).catch(() => {})
     await api(`/api/bot/send/${code}/done`, { method: 'POST' }).catch(() => {})
     track(m.key.remoteJidAlt || jid, 'code')
@@ -538,9 +578,13 @@ async function handle(sock, m, live = true) {
     console.error('falha ao enviar', code, e?.message)
     await sock.sendMessage(jid, { text: 'Não consegui mandar agora. Tente de novo em um minuto.' }, { quoted: m }).catch(() => {})
   } finally {
+    codesBusy.delete(code)
     await sock.sendPresenceUpdate('paused', jid).catch(() => {})
   }
 }
+
+let jobsResumed = false
+restartReason() // lê o motivo da última reinicialização antes de qualquer coisa
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
@@ -621,6 +665,18 @@ async function start() {
       botSelf = sock.user?.id || ""
       currentSock = sock
       console.log(`Robô conectado como ${sock.user?.id}. Esperando pedidos…`)
+      // figurinhas que ficaram pela metade (queda ou atualização): termina e manda, ou avisa
+      if (!jobsResumed) {
+        jobsResumed = true
+        const jobs = pendingJobs()
+        if (jobs.length) {
+          console.log(`retomando ${jobs.length} figurinha(s) que ficaram pela metade (${restartReason()})`)
+          setTimeout(() => {
+            flow.resumeJobs(currentSock || sock, jobs.filter((j) => j.where === 'pv'))
+            groups.resumeJobs(currentSock || sock, jobs.filter((j) => j.where === 'group'))
+          }, 4000)
+        }
+      }
     }
     if (connection === 'close') {
       connected = false
