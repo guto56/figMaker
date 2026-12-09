@@ -187,7 +187,7 @@ async function heartbeat() {
     if (d.logs) sendLogs(d.logs)
     if (d.contacts) sendContacts()
     if (d.broadcast?.stop) stopBroadcast()
-    else if (d.broadcast?.id && currentSock) runBroadcast(currentSock, d.broadcast, console).catch((e) => console.error('aviso:', e?.message))
+    else if (d.broadcast?.id && currentSock) runBroadcast(() => currentSock, d.broadcast, console).catch((e) => console.error('aviso:', e?.message))
     if (d.update) selfUpdate()
   } catch { /* site fora do ar: tenta no próximo minuto */ }
 }

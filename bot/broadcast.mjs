@@ -22,43 +22,73 @@ export function stopBroadcast() {
   stop = true
 }
 
-/** job: { id, text, numbers } — text começa com "{oi}", trocado por uma saudação diferente a cada envio. */
-export async function runBroadcast(sock, job, log = console) {
+/** job: { id, text, numbers } — text começa com "{oi}", trocado por uma saudação diferente a cada envio.
+ * getSock devolve a conexão atual (ela muda quando o robô reconecta).
+ * Falha de conexão não conta como "sem WhatsApp": espera e tenta de novo; muitas seguidas, para e retoma depois. */
+export async function runBroadcast(getSock, job, log = console) {
   if (!job?.id || running) return
   if (state.id !== job.id) state = { id: job.id, sent: [], failed: [], done: false }
+  // reenvio para quem falhou (pedido pelo painel/site com retryFailed = marca única)
+  if (job.retryFailed && state.retried !== job.retryFailed) {
+    state.failed = []
+    state.done = false
+    state.retried = job.retryFailed
+    save()
+  }
   if (state.done) return
   running = true
   stop = false
+  let errs = 0
   try {
-    for (const raw of job.numbers) {
+    for (let i = 0; i < job.numbers.length; i++) {
       if (stop) break
+      const raw = job.numbers[i]
       // identificador do WhatsApp (ex.: 1234@lid, de quem mandou mensagem que falhou): manda direto
       const direct = /^\d+@(lid|s\.whatsapp\.net)$/.test(String(raw)) ? String(raw) : ''
       const n = direct || String(raw).replace(/\D/g, '')
       if (!n || state.sent.includes(n) || state.failed.includes(n) || isIgnored(direct || `${n}@s.whatsapp.net`)) continue
+      const sock = typeof getSock === 'function' ? getSock() : getSock
+      let step = 'lookup'
       try {
         // o WhatsApp diz o identificador certo (alguns números do Brasil não têm o 9 no cadastro)
-        const [hit] = direct ? [{ exists: true, jid: direct }] : (await sock.onWhatsApp(n).catch(() => [])) || []
+        const [hit] = direct ? [{ exists: true, jid: direct }] : (await sock.onWhatsApp(n)) || []
         if (!hit?.exists) {
           state.failed.push(n)
           save()
+          errs = 0
           continue
         }
+        step = 'send'
         const opening = OPENINGS[Math.floor(Math.random() * OPENINGS.length)]
         await sock.sendPresenceUpdate('composing', hit.jid).catch(() => {})
         await sleep(1500 + Math.random() * 2000)
         await sock.sendMessage(hit.jid, { text: job.text.replace('{oi}', opening) })
         state.sent.push(n)
+        errs = 0
       } catch (e) {
+        // conexão caiu ou o WhatsApp não respondeu: não marca a pessoa, tenta de novo depois
         log.error?.('aviso', n.slice(-4), e?.message)
-        state.failed.push(n)
+        state.tries = state.tries || {}
+        // a mesma pessoa falhando sempre (e não a conexão): desiste dela
+        if (step === 'send' && (state.tries[n] = (state.tries[n] || 0) + 1) >= 4) {
+          state.failed.push(n)
+          save()
+          continue
+        }
+        if (++errs >= 5) {
+          log.log?.(`aviso ${state.id}: pausado por falhas seguidas, retoma em seguida`)
+          return
+        }
+        i--
+        await sleep(60_000)
+        continue
       }
       save()
       await sleep(30_000 + Math.random() * 30_000)
     }
     if (!stop) state.done = true
     save()
-    log.log?.(`aviso ${state.id}: ${state.sent.length} enviados, ${state.failed.length} sem WhatsApp/erro`)
+    log.log?.(`aviso ${state.id}: ${state.sent.length} enviados, ${state.failed.length} sem WhatsApp`)
   } finally {
     running = false
   }
