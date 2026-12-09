@@ -58,6 +58,7 @@ export function Terms() {
       <h2>Planos pagos</h2>
       <ul>
         <li>O plano começa a valer quando o Mercado Pago confirma o Pix e dura o período escolhido (1, 7 ou 30 dias).</li>
+        <li>O plano de grupo (R$ 9,90 por 30 dias) vale para o grupo em que foi pago, para todos os participantes, com uso justo de até 150 figurinhas por dia. Um novo pagamento soma mais 30 dias. Se o robô for removido do grupo, o tempo continua contando.</li>
       </ul>
       <h2>Anúncios</h2>
       <p>O site pode mostrar anúncios, inclusive por alguns segundos antes de liberar o código da figurinha. É isso que mantém o site grátis.</p>

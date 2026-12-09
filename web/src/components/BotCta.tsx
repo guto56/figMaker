@@ -21,7 +21,7 @@ export function BotCta({ compact = false }: { compact?: boolean }) {
       <div>
         <h2 id="bot-cta" className="text-2xl md:text-3xl">Ou faça direto no WhatsApp</h2>
         <p className="mt-2 max-w-xl text-[#2c4a3a]">
-          Mande uma foto, vídeo ou GIF para o robô do Zapfig. Ele pergunta se você quer texto e som, você escolhe tocando nas opções, e a figurinha chega pronta. São 3 por dia.
+          Mande uma foto, vídeo ou GIF para o robô do Zapfig. Ele pergunta se você quer texto e som, você escolhe tocando nas opções, e a figurinha chega pronta. São 3 por dia. Também funciona no seu grupo.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -29,6 +29,7 @@ export function BotCta({ compact = false }: { compact?: boolean }) {
           <WhatsAppIcon /> Abrir conversa com o robô
         </a>
         <Link to="/robo" className="btn h-12 px-5 text-[#17603c] hover:bg-[#d4ebdd]">Como funciona</Link>
+        <Link to="/grupos" className="btn h-12 px-5 text-[#17603c] hover:bg-[#d4ebdd]">No grupo</Link>
       </div>
     </section>
   )

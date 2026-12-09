@@ -4,6 +4,7 @@ import { loadAds, loadMonetag } from '../lib/ads'
 
 const links = [
   { to: '/robo', label: 'Robô no WhatsApp' },
+  { to: '/grupos', label: 'No grupo' },
   { to: '/memes', label: 'Memes com IA' },
   { to: '/como-usar', label: 'Como usar' },
 ]
@@ -28,6 +29,7 @@ export function Layout() {
       '/memes': 'Memes em figurinha com IA — Zapfig',
       '/como-usar': 'Como usar as figurinhas no WhatsApp — Zapfig',
       '/robo': 'Robô de figurinhas no WhatsApp — Zapfig',
+      '/grupos': 'Robô de figurinhas no grupo do WhatsApp — Zapfig',
       '/privacidade': 'Política de privacidade — Zapfig',
       '/termos': 'Termos de uso — Zapfig',
       '/pacote/novo': 'Montar pacote de figurinhas — Zapfig',
@@ -91,6 +93,7 @@ export function Layout() {
             <Link to="/memes" className="btn-ghost">Memes com IA</Link>
             <Link to="/como-usar" className="btn-ghost">Como usar</Link>
             <Link to="/robo" className="btn-ghost">Robô no WhatsApp</Link>
+            <Link to="/grupos" className="btn-ghost">Robô no grupo</Link>
             <Link to="/privacidade" className="btn-ghost">Privacidade</Link>
             <Link to="/termos" className="btn-ghost">Termos de uso</Link>
           </nav>
