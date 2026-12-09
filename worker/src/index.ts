@@ -1464,7 +1464,7 @@ async function botBroadcast(req: Request, env: Env) {
     return json({ id: job?.id, total: job?.numbers?.length ?? 0, status: hb?.broadcast ?? null })
   }
   if (req.method !== 'POST') return err('Método não permitido.', 405)
-  const body = (await req.json().catch(() => ({}))) as { text?: string; stop?: boolean; jids?: unknown[]; groups?: boolean }
+  const body = (await req.json().catch(() => ({}))) as { text?: string; stop?: boolean; jids?: unknown[]; groups?: boolean; skipPrevious?: boolean }
   const cur = await stGet<{ id: string; text: string; numbers: string[] }>(env, 'bot:broadcast')
   if (body.stop) {
     if (cur) await stPut(env, 'bot:broadcast', { ...cur, stop: true })
@@ -1480,7 +1480,7 @@ async function botBroadcast(req: Request, env: Env) {
   const jids = Array.isArray(body.jids) ? [...new Set(body.jids.map(String).filter((j) => /^\d{6,20}@(lid|s\.whatsapp\.net)$/.test(j)))].slice(0, 500) : []
   // só grupos: o robô pega a lista dos grupos em que está
   const job = body.groups
-    ? { id: `aviso-grupos-${Date.now().toString(36)}`, text, numbers: [] as string[], target: 'groups' }
+    ? { id: `aviso-grupos-${Date.now().toString(36)}`, text, numbers: [] as string[], target: 'groups', skip: body.skipPrevious && cur ? cur.id : undefined }
     : { id: `aviso-${Date.now().toString(36)}`, text, numbers: jids.length ? jids : numbers }
   await stPut(env, 'bot:broadcast', job)
   return json({ ok: true, id: job.id, total: job.numbers.length })

@@ -28,7 +28,11 @@ export function stopBroadcast() {
  * Falha de conexão não conta como "sem WhatsApp": espera e tenta de novo; muitas seguidas, para e retoma depois. */
 export async function runBroadcast(getSock, job, log = console) {
   if (!job?.id || running) return
-  if (state.id !== job.id) state = { id: job.id, sent: [], failed: [], done: false }
+  if (state.id !== job.id) {
+    // aviso que substitui um pausado (job.skip = id dele): quem já recebeu o anterior fica de fora
+    const keep = job.skip && state.id === job.skip ? state.sent : []
+    state = { id: job.id, sent: [...keep], failed: [], done: false }
+  }
   // reenvio para quem falhou (pedido pelo painel/site com retryFailed = marca única)
   if (job.retryFailed && state.retried !== job.retryFailed) {
     state.failed = []
