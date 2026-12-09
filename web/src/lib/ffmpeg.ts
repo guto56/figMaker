@@ -94,20 +94,41 @@ export async function toAnimatedWebp(src: Blob, o: AnimOpts): Promise<Blob> {
   const scale = o.fit === 'crop'
     ? 'scale=512:512:force_original_aspect_ratio=increase,crop=512:512'
     : 'scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000'
-  const tries: Array<[number, number]> = [[15, 70], [15, 55], [12, 45], [12, 35], [10, 28], [8, 20], [8, 12]]
+  // fluidez primeiro: 15 ou 12 quadros/s baixando a qualidade; se não couber, encurta (mínimo 7 s);
+  // só em último caso baixa os quadros/s. Degrau seguinte escolhido pelo tamanho do primeiro.
+  const LIMIT = LIMITS.animatedKB * 1024
+  const steps: Array<[number, number, number]> = [[15, 70, 1], [15, 50, 0.84], [15, 35, 0.72], [12, 40, 0.62], [12, 30, 0.55], [12, 22, 0.5]]
   let best: Blob | null = null
-  for (const [fps, q] of tries) {
+  let secs = Math.min(dur / o.speed, LIMITS.maxSeconds)
+  const encode = async (fps: number, q: number) => {
     o.onStep?.(`Comprimindo: ${fps} quadros/s, qualidade ${q}`)
     const out = `a${id}-${fps}-${q}.webp`
     const chain = `setpts=PTS/${o.speed},fps=${fps},${scale}`
-    const args = ['-ss', String(o.start), '-t', String(dur), '-i', inp]
+    const args = ['-ss', String(o.start), '-t', String(secs * o.speed), '-i', inp]
     if (ov) args.push('-i', ov, '-filter_complex', `[0:v]${chain}[v];[v][1:v]overlay=0:0`)
     else args.push('-vf', chain)
-    args.push('-an', '-c:v', 'libwebp', '-loop', '0', '-quality', String(q), '-compression_level', '4', '-t', String(LIMITS.maxSeconds), out)
+    args.push('-an', '-c:v', 'libwebp', '-loop', '0', '-quality', String(q), '-compression_level', '4', '-t', String(secs), out)
     await run(ff, args)
     best = await readOut(ff, out, 'image/webp')
     await ff.deleteFile(out)
-    if (best.size <= LIMITS.animatedKB * 1024) break
+    return best.size
+  }
+  let size = await encode(steps[0][0], steps[0][1])
+  let i = 0
+  if (size > LIMIT) {
+    const first = size
+    i = steps.findIndex(([, , k]) => first * k <= LIMIT * 0.97)
+    if (i < 1) i = i === 0 ? 1 : steps.length - 1
+    size = await encode(steps[i][0], steps[i][1])
+    while (size > LIMIT && ++i < steps.length) size = await encode(steps[i][0], steps[i][1])
+  }
+  if (size > LIMIT && secs > 7) {
+    secs = Math.max(7, Math.floor(secs * (LIMIT / size) * 0.95 * 10) / 10)
+    size = await encode(12, 22)
+  }
+  for (const [fps, q] of [[10, 20], [8, 12]] as const) {
+    if (size <= LIMIT) break
+    size = await encode(fps, q)
   }
   await ff.deleteFile(inp)
   if (ov) await ff.deleteFile(ov)

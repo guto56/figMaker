@@ -7,8 +7,20 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const FONT = fileURLToPath(new URL('./assets/Anton.ttf', import.meta.url))
-// animadas: até 10 s (o máximo da figurinha do WhatsApp, igual ao som), cabendo em 500 KB
+// animadas: até 10 s (o máximo da figurinha do WhatsApp, igual ao som), cabendo em 500 KB e fluidas (12–15 quadros/s);
+// vídeo pesado fica mais curto (mínimo 7 s) em vez de travado
 const MAX_SECONDS = Number(process.env.STICKER_VIDEO_MAX || 10)
+
+/** Duração do arquivo (s), ou 0 se não der para ler. */
+function mediaSeconds(file) {
+  return new Promise((resolve) => {
+    const p = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
+    let out = ''
+    p.stdout.on('data', (d) => (out += d))
+    p.on('close', () => resolve(Number(out.trim()) || 0))
+    p.on('error', () => resolve(0))
+  })
+}
 
 function ffmpeg(args, timeoutMs = 120_000) {
   return new Promise((resolve, reject) => {
@@ -76,19 +88,32 @@ export async function makeSticker(o) {
     }
 
     const base = o.kind === 'video' ? crop : fit
-    // tenta a melhor qualidade; se passar de 490 KB, pula direto para o degrau que deve caber
-    const ladder = [[15, 65], [12, 55], [10, 45], [10, 35], [8, 28], [8, 20], [6, 15], [5, 10], [4, 5]]
+    // fluidez primeiro: fica em 15 ou 12 quadros/s e baixa a qualidade; se ainda passar de 490 KB,
+    // encurta o vídeo (até 7 s, ele repete); só em último caso baixa os quadros/s
     const LIMIT = 490 * 1024
-    for (let i = 0; i < ladder.length; i++) {
-      const [fps, q] = ladder[i]
-      await ffmpeg(['-t', String(MAX_SECONDS), '-i', input, '-vf', `fps=${fps},${base}${text}`, '-an', '-c:v', 'libwebp', '-loop', '0',
-        '-quality', String(q), '-compression_level', '4', '-t', String(MAX_SECONDS), output], 300_000)
-      const size = (await stat(output)).size
+    const enc = async (fps, q, secs, out = output, level = 6) => {
+      await ffmpeg(['-t', String(secs), '-i', input, '-vf', `fps=${fps},${base}${text}`, '-an', '-c:v', 'libwebp', '-loop', '0',
+        '-quality', String(q), '-compression_level', String(level), '-t', String(secs), out], 300_000)
+      return (await stat(out)).size
+    }
+    // degraus e o tamanho de cada um em relação ao primeiro (medido em vídeos reais)
+    const steps = [[15, 65, 1], [15, 45, 0.84], [15, 32, 0.72], [12, 40, 0.62], [12, 30, 0.55], [12, 22, 0.5]]
+    let secs = MAX_SECONDS
+    // amostra rápida dos 2 primeiros segundos para escolher o degrau sem codificar tudo várias vezes
+    const sample = await enc(15, 65, 2, join(dir, 'amostra.webp'), 2)
+    const dur = await mediaSeconds(input)
+    const guess = (sample / 2) * Math.min(secs, dur || secs) * 0.92
+    let i = steps.findIndex(([, , k]) => guess * k <= LIMIT * 0.97)
+    if (i < 0) i = steps.length - 1
+    let size = await enc(steps[i][0], steps[i][1], secs)
+    while (size > LIMIT && ++i < steps.length) size = await enc(steps[i][0], steps[i][1], secs)
+    for (let k = 0; k < 2 && size > LIMIT && secs > 7; k++) {
+      secs = Math.max(7, Math.floor(secs * (LIMIT / size) * 0.95 * 10) / 10)
+      size = await enc(12, 22, secs)
+    }
+    for (const [fps, q] of [[10, 20], [8, 15], [6, 10], [4, 5]]) {
       if (size <= LIMIT) break
-      if (i === 0) {
-        const r = LIMIT / size
-        i = r > 0.75 ? 0 : r > 0.55 ? 1 : r > 0.4 ? 2 : r > 0.28 ? 3 : r > 0.2 ? 4 : r > 0.14 ? 5 : 6
-      }
+      size = await enc(fps, q, secs)
     }
     return { webp: await readFile(output), kind: 'animated' }
   })
