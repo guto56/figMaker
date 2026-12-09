@@ -22,7 +22,7 @@ import { createFlow } from './flow.mjs'
 import { createGroups, groupPitch, setGroupConfig } from './groups.mjs'
 import { warmCutout } from './cutout.mjs'
 import { setupTiktok, tiktokInfo, tiktokReady } from './tiktok.mjs'
-import { OWNERS, isIgnored, setDailyLimit, setExtraUnlimited, setIgnored, setPaid, setTestingList, todayStats } from './limits.mjs'
+import { OWNERS, isIgnored, markActive, setDailyLimit, setExtraUnlimited, setIgnored, setPaid, setTestingList, todayStats } from './limits.mjs'
 import { contacts, track } from './users.mjs'
 import { broadcastStatus, runBroadcast, stopBroadcast } from './broadcast.mjs'
 import { STICKER_AUDIO_MAX, toStickerAudio, uniqueOgg } from './maker.mjs'
@@ -305,6 +305,7 @@ async function sendSticker(sock, jid, job, quoted) {
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id })
   remember(msg.key.id, msg.message)
   if (!job.number) storeFig(n, { jid, alt: job.alt, kind: job.kind, ...original })
+  markActive(jid)
   return n
 }
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 const API = '/api/lq7'
 const KEY = 'lq7k'
 
-type Hb = { at: number; connected: boolean; since: number; version?: string; updateError?: string; broadcast?: { id: string; sent: number; failed: number; done: boolean; running: boolean }; selftest?: { at: number; fails: string[] }; stats?: { lastNumber?: number; today?: { people: number; made: number }; owners?: string[] } }
+type Hb = { at: number; connected: boolean; since: number; version?: string; updateError?: string; broadcast?: { id: string; sent: number; failed: number; done: boolean; running: boolean }; selftest?: { at: number; fails: string[] }; stats?: { lastNumber?: number; today?: { people: number; made?: number }; owners?: string[] } }
 type State = {
   now: number
   hb: Hb | null
@@ -197,7 +197,7 @@ function StatusTab({ st, act, busy, apiKey }: { st: State; act: Act; busy: boole
           <Stat label="Sinal" value={hb ? `há ${ago(hb.at)}` : '—'} />
           <Stat label="Figurinhas (nº)" value={hb?.stats?.lastNumber ?? '—'} />
           <Stat label="Contatos" value={st.contacts} />
-          <Stat label="Hoje no privado" value={hb?.stats?.today ? `${hb.stats.today.made} / ${hb.stats.today.people} pessoas` : '—'} />
+          <Stat label="Pessoas hoje (privado)" value={hb?.stats?.today?.people ?? '—'} />
           <Stat label="Pagos ativos" value={Object.values(st.paid).filter((v) => v > Date.now()).length} />
           <Stat label="Grupos pagos" value={Object.values(st.groups).filter((v) => v > Date.now()).length} />
           <Stat label="Recebido" value={brl(income)} />

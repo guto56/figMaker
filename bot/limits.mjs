@@ -106,11 +106,30 @@ export function remaining(jid) {
   roll()
   return Math.max(0, DAILY_LIMIT - (state.counts[jid] || 0))
 }
-/** Uso de hoje no privado: pessoas e figurinhas grátis. */
+// quem recebeu figurinha hoje no privado (grátis, pago, sem limite ou pelo site); grupos não contam
+const ACTIVE_FILE = 'data/ativos.json'
+let active = { day: today(), people: [] }
+try {
+  active = JSON.parse(readFileSync(ACTIVE_FILE, 'utf8'))
+} catch {
+  /* primeiro uso */
+}
+export function markActive(jid) {
+  if (String(jid).endsWith('@g.us')) return
+  if (active.day !== today()) active = { day: today(), people: [] }
+  const d = digitsOf(jid)
+  if (!d || active.people.includes(d)) return
+  active.people.push(d)
+  try {
+    writeFileSync(ACTIVE_FILE, JSON.stringify(active))
+  } catch {
+    /* sem disco: fica só na memória */
+  }
+}
+/** Uso de hoje no privado: pessoas diferentes que receberam figurinha. */
 export function todayStats() {
-  roll()
-  const v = Object.values(state.counts)
-  return { people: v.length, made: v.reduce((a, b) => a + b, 0) }
+  if (active.day !== today()) active = { day: today(), people: [] }
+  return { people: active.people.length }
 }
 export function consume(jid) {
   if (isUnlimited(jid)) return
