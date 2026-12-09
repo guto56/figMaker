@@ -90,7 +90,7 @@ export function textParts(raw) {
 
 export function createGroups({ sendSticker, pix = null, grant = null, log = console, fetchMedia = null }) {
   mkdirSync('data', { recursive: true })
-  let st = { paid: {}, day: today(), made: {}, person: {}, told: {}, reminded: {}, expired: {} }
+  let st = { paid: {}, trial: {}, day: today(), made: {}, person: {}, told: {}, reminded: {}, expired: {} }
   try {
     st = { ...st, ...JSON.parse(readFileSync(FILE, 'utf8')) }
   } catch {
@@ -110,9 +110,14 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
   }
 
   /** Lista do site (a cada sinal de vida): grupo → até quando. Fica a maior data. */
-  function setGroups(map) {
+  function setGroups(map, trials) {
     if (!map || typeof map !== 'object') return
     let changed = false
+    // grupos no 1º dia grátis (o site guarda): mudam os avisos de vencimento
+    if (trials && typeof trials === 'object' && JSON.stringify(trials) !== JSON.stringify(st.trial)) {
+      st.trial = { ...trials }
+      changed = true
+    }
     for (const [k, v] of Object.entries(map)) {
       const n = Number(v)
       // a liberação manual do dono pode encerrar antes da hora (data menor que a guardada)
@@ -337,9 +342,22 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     if (!ids.some((d) => botIds.includes(d))) return
     const gid = ev.id
     log.log?.(`grupo ${gid}: robô adicionado`)
-    const status = isPaid(gid)
-      ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
-      : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${GROUP_PRICE}/30 dias* (mande *pagar*)`
+    // 1º dia grátis para todos (uma vez por grupo; o site confere)
+    let trial = 0
+    if (!isPaid(gid) && grant && !st.trial[gidOf(gid)]) {
+      trial = await grant(gid, 1, true).catch(() => 0)
+      if (trial) {
+        st.paid[gidOf(gid)] = trial
+        st.trial[gidOf(gid)] = trial
+        save()
+        log.log?.(`grupo ${gid}: 1º dia grátis`)
+      }
+    }
+    const status = trial
+      ? `🎁 *Hoje é grátis pra todo mundo, sem limite!*\nA partir de amanhã: cada pessoa faz ${GROUP_FREE} por dia · grupo todo sem limite: *pagar* (${GROUP_PRICE}/mês)`
+      : isPaid(gid)
+        ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
+        : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${GROUP_PRICE}/30 dias* (mande *pagar*)`
     await say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n${status}`)
   }
 
@@ -350,6 +368,15 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     for (const [g, until] of Object.entries(st.paid)) {
       const gid = `${g}@g.us`
       const left = until - now
+      // dia grátis: sem lembrete de vencimento; no fim, avisa como fica
+      if (st.trial[g] && st.trial[g] === until) {
+        if (left <= 0 && left > -2 * DAY && st.expired[g] !== until) {
+          st.expired[g] = until
+          save()
+          await say(sock, gid, `🎁 O dia grátis acabou!\nAgora cada pessoa faz ${GROUP_FREE} por dia.\n👥 Grupo todo sem limite: mande *pagar* (${GROUP_PRICE}/mês)`)
+        }
+        continue
+      }
       if (left > 0 && left <= 3 * DAY && st.reminded[g] !== today()) {
         st.reminded[g] = today()
         save()

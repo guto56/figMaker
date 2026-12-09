@@ -170,7 +170,7 @@ async function heartbeat() {
     }
     // painel: sair de um grupo
     if (Array.isArray(d.leave) && currentSock) for (const g of d.leave.slice(0, 10)) if (/^\d{6,30}(-\d+)?$/.test(String(g))) await currentSock.groupLeave(`${g}@g.us`).then(() => console.log('saí do grupo', g)).catch((e) => console.error('sair do grupo:', e?.message))
-    if (d.groups && typeof d.groups === 'object') groups.setGroups(d.groups)
+    if (d.groups && typeof d.groups === 'object') groups.setGroups(d.groups, d.trials)
     if (d.logs) sendLogs(d.logs)
     if (d.contacts) sendContacts()
     if (d.broadcast?.stop) stopBroadcast()
@@ -422,8 +422,8 @@ const pix = {
 }
 const flow = createFlow({ sendSticker, log: console, ai: aiReply, memeAi, agent: agentReply, pix })
 // plano para grupos: liberação pelo ID do grupo; o dono pode liberar na mão pelo próprio grupo
-async function grantGroup(gid, days) {
-  const r = await api('/api/bot/pix/grant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group: gid, days }) })
+async function grantGroup(gid, days, trial = false) {
+  const r = await api('/api/bot/pix/grant', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ group: gid, days, trial }) })
   const d = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(d.error || 'não liberou')
   return d.until

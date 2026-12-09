@@ -1,4 +1,4 @@
-import { PLANS, checkPix, createPix, grantGroup, groupList, paidList, type Plan } from './pix'
+import { PLANS, checkPix, createPix, grantGroup, grantTrial, groupList, paidList, type Plan } from './pix'
 import { DurableObject } from 'cloudflare:workers'
 import { z } from 'zod'
 
@@ -1484,7 +1484,8 @@ async function heartbeat(req: Request, env: Env) {
   const config = (await stGet<Record<string, number>>(env, 'bot:config')) ?? {}
   const leave = await stGet<string[]>(env, 'bot:leave')
   if (leave) await stDel(env, 'bot:leave')
-  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups, testing, config, leave: leave ?? [] })
+  const trials = (await stGet<Record<string, number>>(env, 'bot:trials')) ?? {}
+  return json({ ok: true, update: !!update, unlimited, ignored, logs, contacts: !!contacts, broadcast, paid, groups, trials, testing, config, leave: leave ?? [] })
 }
 
 /* ---------------- Pix (Mercado Pago) ---------------- */
@@ -1503,7 +1504,8 @@ async function botPix(req: Request, env: Env, url: URL) {
   }
   if (req.method === 'POST' && id === 'grant') {
     // liberação de grupo feita pelo dono, pelo próprio robô (o robô confere se quem pediu é o dono)
-    const b = (await req.json().catch(() => ({}))) as { group?: string; days?: number }
+    const b = (await req.json().catch(() => ({}))) as { group?: string; days?: number; trial?: boolean }
+    if (b.trial) return json({ until: await grantTrial(pixStore(env), String(b.group ?? '')) })
     const days = Math.max(-1, Math.min(366, Number(b.days) || 0))
     const until = await grantGroup(pixStore(env), String(b.group ?? ''), days)
     return until ? json({ until }) : err('Grupo inválido.')
@@ -1554,6 +1556,7 @@ async function admin(req: Request, env: Env, url: URL) {
       config: (await stGet<Record<string, number>>(env, 'bot:config')) ?? {},
       paid: (await store.get<Record<string, number>>('bot:paid')) ?? {},
       groups: await groupList(store),
+      trials: (await stGet<Record<string, number>>(env, 'bot:trials')) ?? {},
       groupInfo: await stGet(env, 'bot:groupinfo'),
       payments: logs,
       broadcast: job ? { id: job.id, text: job.text, total: job.numbers?.length ?? 0 } : null,
@@ -1593,6 +1596,10 @@ async function admin(req: Request, env: Env, url: URL) {
       const days = Math.max(-1, Math.min(366, Number(b.days) || 0))
       const until = await grantGroup(pixStore(env), String(b.g ?? ''), days)
       return until ? json({ ok: true, until }) : err('Grupo inválido.')
+    }
+    case 'group.trial': {
+      const until = await grantTrial(pixStore(env), String(b.g ?? ''))
+      return until ? json({ ok: true, until }) : err('Esse grupo já teve o dia grátis ou está pago.')
     }
     case 'group.leave': {
       const g = String(b.g ?? '').replace(/@g\.us$/, '')

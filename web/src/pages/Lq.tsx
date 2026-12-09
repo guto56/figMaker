@@ -16,6 +16,7 @@ type State = {
   config: { dailyLimit?: number; groupFree?: number; groupDaily?: number }
   paid: Record<string, number>
   groups: Record<string, number>
+  trials?: Record<string, number>
   groupInfo: { at: number; list: { id: string; name: string; size: number }[] } | null
   payments: { user: string; plan: string; amount: number; at: number; group?: string }[]
   broadcast: { id: string; text: string; total: number } | null
@@ -507,7 +508,7 @@ function StatusTab({ st, act, ask, busy, apiKey }: { st: State; act: Act; ask: A
           <Stat i={2} label="Contatos" value={<Num value={st.contacts} />} />
           <Stat i={3} label="Recebido" value={<Num value={income} money />} tone="green" />
           <Stat i={4} label="Pagos ativos" value={<Num value={Object.values(st.paid).filter((v) => v > Date.now()).length} />} />
-          <Stat i={5} label="Grupos pagos" value={<Num value={Object.values(st.groups).filter((v) => v > Date.now()).length} />} />
+          <Stat i={5} label="Grupos pagos" value={<Num value={Object.entries(st.groups).filter(([g, v]) => v > Date.now() && st.trials?.[g] !== v).length} />} />
           <Stat i={6} label="Versão" value={<span className="mono text-base">{hb?.version || '—'}</span>} />
           <Stat i={7} label="Último sinal" value={<span className="text-base">{hb ? `há ${ago(hb.at)}` : '—'}</span>} />
         </div>
@@ -701,12 +702,12 @@ function GroupsTab({ st, act, ask, busy }: { st: State; act: Act; ask: Ask; busy
     const info = new Map((st.groupInfo?.list ?? []).map((g) => [g.id, g]))
     const ids = new Set([...info.keys(), ...Object.keys(st.groups)])
     return [...ids]
-      .map((id) => ({ id, name: info.get(id)?.name || '(robô fora do grupo)', size: info.get(id)?.size ?? 0, until: st.groups[id] || 0, inside: info.has(id) }))
+      .map((id) => ({ id, name: info.get(id)?.name || '(robô fora do grupo)', size: info.get(id)?.size ?? 0, until: st.groups[id] || 0, inside: info.has(id), trial: !!st.trials?.[id] && st.trials[id] === st.groups[id] }))
       .sort((a, b) => Number(b.until > Date.now()) - Number(a.until > Date.now()) || b.size - a.size)
   }, [st])
   const shown = rows.filter((g) => !q || g.name.toLowerCase().includes(q.toLowerCase()))
   const g = rows.find((x) => x.id === open)
-  const paidN = rows.filter((x) => x.until > Date.now()).length
+  const paidN = rows.filter((x) => x.until > Date.now() && !x.trial).length
   return (
     <>
       <div className="grid grid-cols-3 gap-2">
@@ -733,7 +734,7 @@ function GroupsTab({ st, act, ask, busy }: { st: State; act: Act; ask: Ask; busy
                     <span className="block truncate font-medium">{x.name}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted">
                       {x.inside && <span>{x.size} pessoas ·</span>}
-                      {active ? <Tag t="Pago" extra={left(x.until)} /> : x.until ? <span>venceu {fmt(x.until)}</span> : <span>grátis</span>}
+                      {active ? (x.trial ? <Tag t="Teste" extra={`1º dia grátis · ${left(x.until)}`} /> : <Tag t="Pago" extra={left(x.until)} />) : x.until ? <span>{x.trial ? 'dia grátis acabou' : `venceu ${fmt(x.until)}`}</span> : <span>grátis</span>}
                     </span>
                   </span>
                   <Icon d={I.chevron} className="h-4 w-4 text-muted" />
@@ -746,7 +747,7 @@ function GroupsTab({ st, act, ask, busy }: { st: State; act: Act; ask: Ask; busy
       </Card>
       {g && (
         <Sheet title={g.name} onClose={() => setOpen(null)}>
-          <p className="text-sm text-muted">{g.inside ? `${g.size} pessoas · ` : ''}{g.until > Date.now() ? `pago até ${fmt(g.until)} (${left(g.until)})` : `sem plano: ${st.config.groupFree ?? 2} grátis por pessoa por dia`}</p>
+          <p className="text-sm text-muted">{g.inside ? `${g.size} pessoas · ` : ''}{g.until > Date.now() ? `${g.trial ? '1º dia grátis' : 'pago'} até ${fmt(g.until)} (${left(g.until)})` : `sem plano: ${st.config.groupFree ?? 2} grátis por pessoa por dia`}</p>
           <div className="mt-4 rounded-2xl bg-surface/70 p-3.5">
             <span className="font-medium">Liberar todos sem limite</span>
             <div className="mt-3 flex flex-wrap gap-2">

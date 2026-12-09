@@ -148,6 +148,21 @@ export async function grantGroup(store: Store, group: string, days: number) {
   return until
 }
 
+/** 1º dia grátis do grupo: só uma vez por grupo e só se não estiver pago. Devolve o "até" ou null. */
+export async function grantTrial(store: Store, group: string) {
+  const g = groupOf(group)
+  if (!g) return null
+  const trials = (await store.get<Record<string, number>>('bot:trials')) ?? {}
+  const list = await groupList(store)
+  if (trials[g] || (list[g] || 0) > Date.now()) return null
+  const until = Date.now() + 24 * 3600_000
+  list[g] = until
+  trials[g] = until
+  await store.put('bot:groups', list)
+  await store.put('bot:trials', trials)
+  return until
+}
+
 /** Quem pagou e até quando (só os que ainda valem). */
 export async function paidList(store: Store) {
   const paid = (await store.get<Record<string, number>>('bot:paid')) ?? {}
