@@ -258,7 +258,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     if (Date.now() - (paywallAt.get(gid) || 0) < 3600_000) return
     paywallAt.set(gid, Date.now())
     await say(sock, gid,
-      `🔒 O Zapfig só funciona no grupo com o plano.\n` +
+      `🔒 Acabou o grátis do Zapfig neste grupo.\n` +
       `💠 Mande *pagar*: *${groupPrice()} por 30 dias*, todo mundo usa sem limite.\n\n` +
       (botNumber ? `📲 Sozinho, no privado: wa.me/${botNumber}\n` : '') +
       `🌐 No site é à vontade: zapfig.site`, m)
@@ -519,7 +519,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       }
     }
     // dia grátis: sem aviso; depois, quem bater o limite recebe a mensagem de sempre
-    if (trial) return say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n🎁 Hoje é grátis pra todo mundo! Depois, o plano é *${groupPrice()} por 30 dias* (mande *pagar*).`)
+    if (trial) return say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}`)
     const status = isPaid(gid)
         ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
         : `🔒 Para usar aqui, mande *pagar*: *${groupPrice()} por 30 dias*, todo mundo sem limite.`
@@ -534,15 +534,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       const gid = `${g}@g.us`
       const left = until - now
       // dia grátis: sem lembrete de vencimento; no fim, avisa como fica
-      // dia grátis: sem lembrete; no fim avisa que agora precisa do plano
-      if (st.trial[g] && st.trial[g] === until) {
-        if (left <= 0 && left > -2 * DAY && st.expired[g] !== until) {
-          st.expired[g] = until
-          save()
-          await say(sock, gid, `⏰ Acabou o dia grátis do Zapfig no grupo.\n💠 Para continuar usando: *pagar* (${groupPrice()} por 30 dias, todo mundo sem limite)`)
-        }
-        continue
-      }
+      if (st.trial[g] && st.trial[g] === until) continue // dia grátis: sem lembrete nem aviso de fim (quem usar depois recebe o aviso)
       if (left > 0 && left <= 3 * DAY && st.reminded[g] !== today()) {
         st.reminded[g] = today()
         save()
