@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 
 export type Settings = { dailyLimit: number; groupFree: number; groupDaily: number; prices: { day: number; week: number; month: number; group: number } }
-const DEF: Settings = { dailyLimit: 2, groupFree: 2, groupDaily: 150, prices: { day: 0.99, week: 2.49, month: 4.9, group: 9.9 } }
+const DEF: Settings = { dailyLimit: 2, groupFree: 2, groupDaily: 150, prices: { day: 0.99, week: 2.49, month: 4.9, group: 4.9 } }
 let cur = DEF
 let req: Promise<Settings> | null = null
 const load = () =>

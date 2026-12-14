@@ -61,7 +61,7 @@ const commands: Array<[string, string]> = [
 
 const faqs: Array<[string, string]> = [
   ['Quem paga?', 'Qualquer pessoa do grupo. Ela manda "pagar", o Pix aparece no grupo e, quando o Mercado Pago confirma, o robô libera todo mundo. Pagar de novo soma mais 30 dias.'],
-  ['Dá para usar sem pagar?', 'Dá. Sem plano, cada pessoa do grupo faz {GFREE} figurinhas por dia (separado das do privado). Quando acabarem, o robô avisa e a pessoa pode continuar no privado ou no site.'],
+  ['Dá para usar sem pagar?', 'Só no 1º dia: quando o robô entra no grupo, todo mundo usa grátis por 24 horas. Depois, ele só funciona no grupo com o plano. Sozinho, dá para continuar no privado do robô ou no site.'],
   ['O robô fica respondendo todo mundo?', 'Não. Ele só fala quando alguém chama com "fig", menciona o robô ou manda "pagar". O resto da conversa ele ignora e não guarda.'],
   ['Tem algum limite?', 'É sem limite para uso normal. Para o robô continuar rápido para todos, cada grupo pode fazer até {GDAILY} figurinhas por dia.'],
   ['E quando vencer?', 'O robô avisa no grupo 3 dias antes e no dia que vence. É só mandar "pagar" de novo.'],
@@ -103,7 +103,7 @@ export default function Groups() {
               <li>✅ Todos do grupo sem limite</li>
               <li>✅ Qualquer um paga por Pix, no próprio grupo</li>
               <li>✅ Vídeo vira figurinha animada com som</li>
-              <li>🎁 Sem plano, cada pessoa faz {fl('{GFREE}')} por dia no grupo</li>
+              <li>🎁 1º dia grátis quando o robô entra no grupo</li>
             </ul>
             {groupLink ? (
               <div className="flex flex-wrap gap-3">

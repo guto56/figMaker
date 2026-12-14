@@ -744,7 +744,7 @@ function GroupsTab({ st, act, ask, busy }: { st: State; act: Act; ask: Ask; busy
       </Card>
       {g && (
         <Sheet title={g.name} onClose={() => setOpen(null)}>
-          <p className="text-sm text-muted">{g.inside ? `${g.size} pessoas · ` : ''}{g.until > Date.now() ? `${g.trial ? '1º dia grátis' : 'pago'} até ${fmt(g.until)} (${left(g.until)})` : `sem plano: ${st.config.groupFree ?? 2} grátis por pessoa por dia`}</p>
+          <p className="text-sm text-muted">{g.inside ? `${g.size} pessoas · ` : ''}{g.until > Date.now() ? `${g.trial ? '1º dia grátis' : 'pago'} até ${fmt(g.until)} (${left(g.until)})` : 'sem plano: o robô não funciona no grupo'}</p>
           <div className="mt-4 rounded-2xl bg-surface/70 p-3.5">
             <span className="font-medium">Liberar todos sem limite</span>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -882,7 +882,6 @@ function ConfigTab({ st, act, busy }: { st: State; act: Act; busy: boolean }) {
     <Card i={0} title="Limites">
       <div className="divide-y divide-line">
         {stepper('dailyLimit', 'Grátis no privado', 'Por pessoa, por dia.', 50)}
-        {stepper('groupFree', 'Grátis no grupo', 'Por pessoa, por dia, em grupo sem plano.', 50)}
         {stepper('groupDaily', 'Teto do grupo pago', 'Figurinhas por dia, por grupo.', 2000, 10)}
       </div>
       <p className="mt-2 text-xs text-muted">Vale no robô em até 1 minuto e nos textos do site na hora.</p>
@@ -905,7 +904,7 @@ const PRICE_FIELDS = [
 ] as const
 const money = (v: number) => v.toFixed(2).replace('.', ',')
 function PricesCard({ st, act, busy }: { st: State; act: Act; busy: boolean }) {
-  const cur = st.settings?.prices ?? { day: 0.99, week: 2.49, month: 4.9, group: 9.9 }
+  const cur = st.settings?.prices ?? { day: 0.99, week: 2.49, month: 4.9, group: 4.9 }
   const init = Object.fromEntries(PRICE_FIELDS.map(([, k]) => [k, money(cur[k])])) as Record<(typeof PRICE_FIELDS)[number][1], string>
   const [v, setV] = useState(init)
   const valid = (x: string) => /^\d{1,3}([,.]\d{1,2})?$/.test(x.trim()) && Number(x.replace(',', '.')) >= 0.1

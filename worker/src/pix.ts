@@ -7,7 +7,7 @@ export const PLANS = {
   week: { amount: 2.49, days: 7, label: '7 dias sem limite' },
   month: { amount: 4.9, days: 30, label: '30 dias sem limite' },
   // grupo: o robô fica liberado para todos do grupo (pago por qualquer membro, o tempo soma)
-  group: { amount: 9.9, days: 30, label: '30 dias no grupo, todos sem limite' },
+  group: { amount: 4.9, days: 30, label: '30 dias no grupo, todos sem limite' },
   // só para o dono testar (o robô nunca oferece): 1 centavo, 1 hora
   test: { amount: 0.01, days: 1 / 24, label: 'teste (1 hora sem limite)' },
   grouptest: { amount: 0.01, days: 1 / 24, label: 'teste do grupo (1 hora)' },

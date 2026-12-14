@@ -1,6 +1,6 @@
 // Plano para grupos: o robô entra no grupo e todo mundo faz figurinha sem limite.
-// R$ 9,90 por 30 dias, pago por Pix por qualquer membro (o tempo soma). Liberação pelo ID do grupo,
-// só com o pagamento confirmado no Mercado Pago (o site confere). Sem plano: 2 figurinhas grátis por pessoa por dia no grupo.
+// Preço do painel (PRICES.group) por 30 dias, pago por Pix por qualquer membro (o tempo soma). Liberação pelo ID do grupo,
+// só com o pagamento confirmado no Mercado Pago (o site confere). O 1º dia é grátis; sem plano, o robô não funciona no grupo.
 //
 // No grupo o robô só responde a quem chama: mídia com a legenda "fig", resposta a uma mídia com "fig",
 // menção ao robô, ou os comandos "pagar", "plano" e "ajuda". Nada de enquetes nem conversa longa.
@@ -34,7 +34,7 @@ export const groupPitch = (botNumber) =>
   `1️⃣ Salve este número${botNumber ? ` (+${botNumber})` : ''}\n` +
   `2️⃣ No grupo: *Adicionar membro* → Zapfig\n` +
   `3️⃣ Lá, mande *pagar*\n\n` +
-  `🎁 Sem pagar, cada pessoa do grupo faz ${GROUP_FREE} por dia.`
+  `🎁 O 1º dia no grupo é grátis. Depois, só funciona com o plano.`
 
 const USAGE =
   `📷 Foto, vídeo ou GIF com a legenda *fig*\n` +
@@ -252,7 +252,21 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
 
   const personKey = (gid, who) => `${gidOf(gid)}|${digits(who)}`
 
-  /** Pode fazer agora? Grupo pago (com teto diário) ou a pessoa ainda tem as grátis do dia. Responde quando não pode. */
+  /** Grupo sem plano: o robô só funciona pago (o 1º dia é grátis). Avisa no máximo 1 vez por hora por grupo. */
+  const paywallAt = new Map()
+  async function paywall(sock, gid, m, botNumber) {
+    if (Date.now() - (paywallAt.get(gid) || 0) < 3600_000) return
+    paywallAt.set(gid, Date.now())
+    await say(sock, gid,
+      `🔒 O Zapfig só funciona no grupo com o plano.\n` +
+      `💠 Mande *pagar*: *${groupPrice()} por 30 dias*, todo mundo usa sem limite.\n\n` +
+      (botNumber ? `📲 Sozinho, no privado: wa.me/${botNumber}\n` : '') +
+      `🌐 No site é à vontade: zapfig.site`, m)
+  }
+  /** Mexe no grupo? Grupo pago (ou no 1º dia grátis) e dono/sem limite. */
+  const canUse = (gid, owner, who) => isPaid(gid) || (owner && !isTesting(who)) || isUnlimited(who)
+
+  /** Pode fazer agora? Só grupo pago (com teto diário), dono ou número sem limite. Responde quando não pode. */
   async function allow(sock, gid, m, owner, who, botNumber) {
     const g = gidOf(gid)
     roll()
@@ -265,22 +279,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       }
       return count(gid, owner, who)
     }
-    const k = personKey(gid, who)
-    if ((st.person[k] || 0) < GROUP_FREE) return count(gid, owner, who)
-    // acabaram as grátis dela hoje: avisa marcando a pessoa, uma vez por dia
-    if (!st.told[k]) {
-      st.told[k] = 1
-      save()
-      const tag = m.key.participant || who
-      await send(sock, gid, {
-        text: `@${digits(tag)} acabaram suas ${GROUP_FREE} grátis de hoje no grupo 😅\n\n` +
-          `Pra continuar agora:\n` +
-          (botNumber ? `📲 No privado: wa.me/${botNumber}\n` : '') +
-          `🌐 No site: zapfig.site\n\n` +
-          `👥 Grupo todo sem limite: mande *pagar* (${groupPrice()}/mês)`,
-        mentions: [tag],
-      }, m)
-    }
+    await paywall(sock, gid, m, botNumber)
     return false
   }
 
@@ -393,9 +392,7 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     if ((called && PAY.test(cmd)) || /^(?:pagar|renovar|assinar)(?: zapfig)?$/.test(plain) || (owner && /^pagar teste$/.test(cmd))) return startPix(sock, gid, sender || gid, m, cmd === 'pagar teste')
     if ((called && STATUS.test(cmd)) || plain === 'plano zapfig') {
       if (isPaid(gid)) return say(sock, gid, `✅ Liberado até *${brDate(groupUntil(gid))}*. Para somar 30 dias: *pagar*`, m)
-      roll()
-      const left = Math.max(0, GROUP_FREE - (st.person[personKey(gid, sender)] || 0))
-      return say(sock, gid, `📅 Sem plano: cada pessoa faz ${GROUP_FREE} por dia (você ainda tem ${left}).\n💠 Todos sem limite: *${groupPrice()} por 30 dias*. Mande *pagar*.`, m)
+      return say(sock, gid, `📅 O grupo está sem plano: o robô não funciona aqui.\n💠 Todos sem limite: *${groupPrice()} por 30 dias*. Mande *pagar*.`, m)
     }
     if (owner) {
       const g = (called ? cmd : '').match(/^(?:liberar|ativar) (?:grupo )?(\d{1,3})(?: dias?)?$/)
@@ -414,12 +411,14 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
     if (said && !own) remember(gid, name, said)
     // respondendo a uma fala do robô (texto, não figurinha) sem "fig": continua o papo
     const quotedBot = botIds.includes(digits(ctx.participant)) && ctx.quotedMessage && !mediaOf(unwrap(ctx.quotedMessage))
-    if (chat && !trig && !own && said && quotedBot && !called) return chatReply(sock, gid, m, sender || gid, name, said)
+    if (chat && !trig && !own && said && quotedBot && !called) return canUse(gid, owner, sender || gid) ? chatReply(sock, gid, m, sender || gid, name, said) : paywall(sock, gid, m, botIds[0])
     if (!called) return // conversa normal do grupo: o robô fica quieto
     if (HELPW.test(cmd)) return say(sock, gid, help(), m)
+    // grupo sem plano (passou o 1º dia grátis): nem figurinha nem papo
+    if (!canUse(gid, owner, sender || gid)) return paywall(sock, gid, m, botIds[0])
     // chamado com @ sem mídia (nem própria nem respondida): papo com IA
     const quotedMedia = ctx.quotedMessage ? mediaOf(unwrap(ctx.quotedMessage)) : null
-    if (chat && mentioned && !trig && !own && !quotedMedia) return chatReply(sock, gid, m, sender || gid, name, said || '(só me chamou, sem dizer nada)')
+    if (chat && mentioned && !trig && !own && !quotedMedia) return canUse(gid, owner, sender || gid) ? chatReply(sock, gid, m, sender || gid, name, said || '(só me chamou, sem dizer nada)') : paywall(sock, gid, m, botIds[0])
 
     // a mídia é a própria mensagem ou a que foi respondida
     let src = null
@@ -520,10 +519,10 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       }
     }
     // dia grátis: sem aviso; depois, quem bater o limite recebe a mensagem de sempre
-    if (trial) return say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}`)
+    if (trial) return say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n🎁 Hoje é grátis pra todo mundo! Depois, o plano é *${groupPrice()} por 30 dias* (mande *pagar*).`)
     const status = isPaid(gid)
         ? `✅ Grupo liberado até *${brDate(groupUntil(gid))}*.`
-        : `🎁 Cada pessoa faz ${GROUP_FREE} grátis por dia · todos sem limite: *${groupPrice()}/30 dias* (mande *pagar*)`
+        : `🔒 Para usar aqui, mande *pagar*: *${groupPrice()} por 30 dias*, todo mundo sem limite.`
     await say(sock, gid, `👋 Oi! Sou o *Zapfig*, faço figurinhas aqui no grupo.\n\n${USAGE}\n\n${status}`)
   }
 
@@ -535,7 +534,15 @@ export function createGroups({ sendSticker, pix = null, grant = null, log = cons
       const gid = `${g}@g.us`
       const left = until - now
       // dia grátis: sem lembrete de vencimento; no fim, avisa como fica
-      if (st.trial[g] && st.trial[g] === until) continue // dia grátis: sem lembrete nem aviso de fim
+      // dia grátis: sem lembrete; no fim avisa que agora precisa do plano
+      if (st.trial[g] && st.trial[g] === until) {
+        if (left <= 0 && left > -2 * DAY && st.expired[g] !== until) {
+          st.expired[g] = until
+          save()
+          await say(sock, gid, `⏰ Acabou o dia grátis do Zapfig no grupo.\n💠 Para continuar usando: *pagar* (${groupPrice()} por 30 dias, todo mundo sem limite)`)
+        }
+        continue
+      }
       if (left > 0 && left <= 3 * DAY && st.reminded[g] !== today()) {
         st.reminded[g] = today()
         save()

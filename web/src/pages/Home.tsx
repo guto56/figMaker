@@ -43,7 +43,7 @@ const kinds = [
 
 const faq = [
   { q: 'O Zapfig é grátis?', a: 'Sim. No site você faz quantas figurinhas quiser, sem cadastro. O robô do WhatsApp tem algumas grátis por dia e, se quiser mais no mesmo dia, um plano por Pix.' },
-  { q: 'Dá para usar o Zapfig num grupo do WhatsApp?', a: 'Dá. Coloque o robô no grupo e mande foto ou vídeo com a legenda "fig". Cada pessoa faz {GFREE} por dia; com o plano do grupo, todo mundo faz sem limite.' },
+  { q: 'Dá para usar o Zapfig num grupo do WhatsApp?', a: 'Dá. Coloque o robô no grupo e mande foto ou vídeo com a legenda "fig". O 1º dia é grátis; depois, com o plano do grupo ({GROUP} por 30 dias), todo mundo faz sem limite.' },
   { q: 'Como faço uma figurinha com som?', a: 'Escolha uma foto, GIF ou vídeo, toque em Som e grave sua voz, envie um áudio ou escolha um som de meme. A figurinha chega no WhatsApp junto com o áudio: toque nela para ouvir.' },
   { q: 'Como fazer figurinha animada?', a: 'Envie um vídeo ou GIF e escolha o trecho de até 10 segundos. O Zapfig comprime para menos de 500 KB, o limite do WhatsApp, e mantém o movimento.' },
   { q: 'Como tirar o fundo da foto?', a: 'No editor, toque em Tirar fundo. O recorte é feito no seu próprio celular ou computador, em poucos segundos, e a figurinha ganha um contorno branco.' },

@@ -1,5 +1,5 @@
 // Preços atuais (o site manda a cada sinal de vida; o painel muda). Padrões iguais aos do site.
-export const PRICES = { day: 0.99, week: 2.49, month: 4.9, group: 9.9 }
+export const PRICES = { day: 0.99, week: 2.49, month: 4.9, group: 4.9 }
 export function setPrices(p) {
   if (!p || typeof p !== 'object') return
   for (const k of Object.keys(PRICES)) {
