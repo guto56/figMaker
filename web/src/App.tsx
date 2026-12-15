@@ -12,6 +12,9 @@ const PackPage = lazy(() => import('./pages/PackPage'))
 const PackBuilder = lazy(() => import('./pages/PackBuilder'))
 const RobotPage = lazy(() => import('./pages/RobotPage'))
 const Groups = lazy(() => import('./pages/Groups'))
+const About = lazy(() => import('./pages/About'))
+const GuidesIndex = lazy(() => import('./pages/Guides').then((m) => ({ default: m.GuidesIndex })))
+const GuidePage = lazy(() => import('./pages/Guides').then((m) => ({ default: m.GuidePage })))
 
 function NotFound() {
   return (
@@ -38,6 +41,9 @@ export default function App() {
             <Route path="pacote/novo" element={<PackBuilder />} />
             <Route path="robo" element={<RobotPage />} />
             <Route path="grupos" element={<Groups />} />
+            <Route path="guias" element={<GuidesIndex />} />
+            <Route path="guias/:slug" element={<GuidePage />} />
+            <Route path="sobre" element={<About />} />
             <Route path="privacidade" element={<Privacy />} />
             <Route path="termos" element={<Terms />} />
             <Route path="*" element={<NotFound />} />

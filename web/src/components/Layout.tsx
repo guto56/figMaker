@@ -7,6 +7,7 @@ const links = [
   { to: '/grupos', label: 'No grupo' },
   { to: '/memes', label: 'Memes com IA' },
   { to: '/como-usar', label: 'Como usar' },
+  { to: '/guias', label: 'Guias' },
 ]
 
 export function Logo() {
@@ -32,8 +33,10 @@ export function Layout() {
       '/grupos': 'Robô de figurinhas no grupo do WhatsApp — Zapfig',
       '/privacidade': 'Política de privacidade — Zapfig',
       '/termos': 'Termos de uso — Zapfig',
+      '/sobre': 'Sobre o Zapfig',
       '/pacote/novo': 'Montar pacote de figurinhas — Zapfig',
     }
+    if (pathname.startsWith('/guias')) return // os guias definem o próprio título
     document.title = t[pathname] ?? 'Zapfig — figurinhas para WhatsApp com som'
   }, [pathname])
   // anúncios automáticos do AdSense (rodapé fixo e vinheta entre páginas), se a conta estiver configurada
@@ -94,6 +97,8 @@ export function Layout() {
             <Link to="/como-usar" className="btn-ghost">Como usar</Link>
             <Link to="/robo" className="btn-ghost">Robô no WhatsApp</Link>
             <Link to="/grupos" className="btn-ghost">Robô no grupo</Link>
+            <Link to="/guias" className="btn-ghost">Guias</Link>
+            <Link to="/sobre" className="btn-ghost">Sobre</Link>
             <Link to="/privacidade" className="btn-ghost">Privacidade</Link>
             <Link to="/termos" className="btn-ghost">Termos de uso</Link>
           </nav>
